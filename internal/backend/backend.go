@@ -14,19 +14,32 @@ const (
 	Button
 	Label
 	Panel
+	CheckBox
+	ComboBox
+	ListBox
+	Memo
 )
 
 // Bounds are logical client coordinates; conversion is backend-owned.
 type Bounds struct{ X, Y, Width, Height int }
 
+// ControlState carries non-text properties through both creation paths.
+// SelectedIndex is zero-based, or -1 when no item is selected.
+type ControlState struct {
+	Checked       bool
+	Items         []string
+	SelectedIndex int
+}
+
 type Config struct {
 	// Input optionally supplies the logical Edit snapshot for Text. Creation
 	// preserves text but need not restore its positions and must not steal focus.
-	Input  *InputState
-	Kind   Kind
-	Parent Peer
-	Text   string
-	Bounds Bounds
+	Input   *InputState
+	Kind    Kind
+	Parent  Peer
+	Text    string
+	Bounds  Bounds
+	Control ControlState
 }
 
 type EventKind uint8
@@ -35,14 +48,18 @@ const (
 	Click EventKind = iota + 1
 	Change
 	CloseRequest
+	CheckedChange
+	SelectionChange
 )
 
 // Event contains Go-owned data. Change.Text is a snapshot copied before returning
 // from the native callback. CloseRequest asks the core to begin ordinary stop.
 type Event struct {
-	Kind EventKind
-	Peer Peer
-	Text string
+	Kind          EventKind
+	Peer          Peer
+	Text          string
+	Checked       bool
+	SelectedIndex int
 	// Generation is a routing epoch for dynamic peers; zero is the legacy
 	// static path. Native signals retain the epoch captured at their origin.
 	Generation uint64

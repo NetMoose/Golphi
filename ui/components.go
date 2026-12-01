@@ -48,14 +48,15 @@ type Label struct{ control }
 var nextComponentOrder uint64
 
 type component struct {
-	order    uint64
-	kind     backend.Kind
-	owner    Component
-	parent   Container
-	owned    map[*component]struct{}
-	children map[*component]struct{}
-	text     string
-	canvas   *designersurface.Surface
+	order        uint64
+	kind         backend.Kind
+	owner        Component
+	parent       Container
+	owned        map[*component]struct{}
+	children     map[*component]struct{}
+	text         string
+	canvas       *designersurface.Surface
+	controlState backend.ControlState
 	// savedInput belongs to logical preparation/detachment, never live peers.
 	savedInput *backend.InputState
 	// Native parent at logical destruction, while the peer awaits callback-safe release.

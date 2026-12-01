@@ -27,16 +27,20 @@ type Document struct {
 
 // Control describes one component. An empty Parent denotes the form. Otherwise
 // Parent names a Panel by ID. Bounds are relative to the parent, in logical
-// units. Text is used by Label, Edit and Button.
+// units. Items and SelectedIndex apply to ComboBox and ListBox. A nil
+// SelectedIndex leaves the list unselected. A nil Checked means unchecked.
 type Control struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Parent string `json:"parent,omitempty"`
-	Text   string `json:"text,omitempty"`
-	X      int    `json:"x"`
-	Y      int    `json:"y"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	ID            string   `json:"id"`
+	Kind          string   `json:"kind"`
+	Parent        string   `json:"parent,omitempty"`
+	Text          string   `json:"text,omitempty"`
+	X             int      `json:"x"`
+	Y             int      `json:"y"`
+	Width         int      `json:"width"`
+	Height        int      `json:"height"`
+	Checked       *bool    `json:"checked,omitempty"`
+	Items         []string `json:"items,omitempty"`
+	SelectedIndex *int     `json:"selectedIndex,omitempty"`
 }
 
 // Read decodes and validates a single JSON form document.
@@ -110,11 +114,25 @@ func (c Control) validate() error {
 	if def == nil {
 		return fmt.Errorf("kind: unsupported control type %q", c.Kind)
 	}
-	if def.container && c.Text != "" {
+	if (def.container || def.choice) && c.Text != "" {
 		return fmt.Errorf("text: %s has no text property", c.Kind)
 	}
 	if err := checkText(c.Text); err != nil {
 		return fmt.Errorf("text: %w", err)
+	}
+	if c.Checked != nil && c.Kind != "CheckBox" {
+		return fmt.Errorf("checked: %s has no checked property", c.Kind)
+	}
+	if !def.choice && (c.Items != nil || c.SelectedIndex != nil) {
+		return fmt.Errorf("items or selectedIndex: %s has no list properties", c.Kind)
+	}
+	for i, item := range c.Items {
+		if err := checkText(item); err != nil {
+			return fmt.Errorf("items[%d]: %w", i, err)
+		}
+	}
+	if c.SelectedIndex != nil && (*c.SelectedIndex < 0 || *c.SelectedIndex >= len(c.Items)) {
+		return fmt.Errorf("selectedIndex: %d is out of range for %d items", *c.SelectedIndex, len(c.Items))
 	}
 	if c.X < 0 || c.X > math.MaxInt32 {
 		return errors.New("x: must be a nonnegative signed 32-bit integer")

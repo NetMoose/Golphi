@@ -30,11 +30,13 @@ func (b *Button) SetOnClick(handler func()) { b.guardAlive(); b.onClick = handle
 
 // SetOnChange заменяет обработчик реального изменения текста; nil отменяет
 // также ещё не начатые и накопленные уведомления.
-func (e *Edit) SetOnChange(handler func()) {
-	e.guardAlive()
-	e.onChange = handler
+func (e *Edit) SetOnChange(handler func()) { e.component.setOnTextChange(handler) }
+
+func (c *component) setOnTextChange(handler func()) {
+	c.guardAlive()
+	c.onChange = handler
 	if handler == nil {
-		e.cancelTextNotification()
+		c.cancelTextNotification()
 	}
 }
 

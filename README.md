@@ -24,6 +24,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags='-H windowsgui' -o dyn
 Оба примера собраны с `CGO_ENABLED=0` для Linux и Windows amd64. Ручные сценарии динамического примера приняты на Linux/X11 GTK4 по отзыву от 13 ноября и на Windows 11 по подтверждению от 20 ноября. Замечание Linux о выделении относится к пересозданному GTK Edit. Финальное подтверждение Windows дано без нового машинного журнала. [Сборки и хеши](docs/dynamic-tree-builds.md) · [Инструкция и ручная приёмка](docs/dynamic-tree-example.md) · [Нативные проверки](docs/dynamic-tree-validation.md)
 
 - [Экспериментальный API и ограничения](docs/components-mvp.md)
+- [Визуальный редактор Golphi на Linux и два примера](docs/linux-designer-mvp.md)
 - [Текущий срез, общий дизайн и открытые вопросы](docs/design.md)
 - Динамическое дерево реализовано в [PR #11](https://github.com/NetMoose/Golphi/pull/11), слитом в `develop`. Правила перенесены в основные спецификации. [Архив изменения OpenSpec](openspec/changes/archive/2026-11-20-implement-dynamic-component-tree/proposal.md)
 - Нативное оформление Windows и системный шрифт приняты при 100% и 150%. [Спецификация WIN-01](openspec/specs/windows-native-appearance/spec.md) · [Отчёт о проверке](docs/win01-progress.md)

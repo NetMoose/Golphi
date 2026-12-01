@@ -16,8 +16,12 @@ const defaultPath = "main.form.json"
 
 type window struct {
 	editor
+	form                                           *ui.Form
 	path, id, parent, caption, geometry            *ui.Edit
 	selection, captionLabel, geometryLabel, status *ui.Label
+	extendedLabel                                  *ui.Label
+	multiline                                      *ui.Memo
+	checked                                        *ui.CheckBox
 	surface                                        designersurface.Surface
 }
 
@@ -43,11 +47,14 @@ func run(args []string) error {
 	}
 
 	form := ui.NewForm()
+	w.form = form
 	form.SetTitle("Golphi — редактор формы")
 	form.SetClientSize(1008, 644)
 	w.build(form)
 	w.path.SetText(path)
-	w.refreshInspector()
+	if err := w.refreshInspector(); err != nil {
+		return err
+	}
 	w.report(nil, "Выберите контрол на палитре или откройте файл формы.")
 
 	canvas := ui.NewPanel(form)
@@ -58,12 +65,16 @@ func run(args []string) error {
 	w.surface.Scene = w.layout
 	w.surface.DragStart = func(x, y int) {
 		w.startDrag(image.Pt(x, y))
-		w.refreshInspector()
+		if err := w.refreshInspector(); err != nil {
+			w.report(err, "")
+		}
 	}
 	w.surface.DragMove = func(x, y int) { w.moveDrag(image.Pt(x, y)) }
 	w.surface.DragEnd = func(x, y int) {
 		w.endDrag(image.Pt(x, y))
-		w.refreshInspector()
+		if err := w.refreshInspector(); err != nil {
+			w.report(err, "")
+		}
 	}
 	if err := designersurface.Attach(canvas, &w.surface); err != nil {
 		return err
@@ -94,7 +105,7 @@ func (w *window) build(form *ui.Form) {
 			w.update(nil, "Контрол добавлен.")
 		})
 	}
-	w.status = label(form, 10, 603, 988, "")
+	w.status = label(form, 10, 603, 728, "")
 
 	const x, width = 754, 244
 	button(form, x, 63, 54, "‹", func() {
@@ -131,9 +142,13 @@ func (w *window) build(form *ui.Form) {
 		w.removeSelected()
 		w.update(nil, "Контрол удалён.")
 	})
-	label(form, x, 480, width, "Угол рамки меняет размер.")
-	label(form, x, 510, width, "Щелчок по фону выбирает форму.")
-	label(form, x, 540, width, "‹ / › выбирают любой контрол.")
+	w.extendedLabel = label(form, x, 472, width, "")
+	w.multiline = ui.NewMemo(form)
+	w.multiline.SetBounds(x, 500, width, 91)
+	w.checked = ui.NewCheckBox(form)
+	w.checked.SetText("Отмечено при запуске")
+	w.checked.SetBounds(x, 470, width, 34)
+	label(form, x, 603, width, "Угол рамки меняет размер.")
 }
 
 func (w *window) layout(width, height int) []designersurface.Box {
@@ -153,17 +168,19 @@ func surfaceRect(r image.Rectangle) designersurface.Rect {
 	return designersurface.Rect{X: r.Min.X, Y: r.Min.Y, Width: r.Dx(), Height: r.Dy()}
 }
 
-func (w *window) refreshInspector() {
+func (w *window) refreshInspector() error {
 	if i := w.controlIndex(w.selected); i >= 0 {
 		c := w.doc.Controls[i]
 		w.selection.SetText(c.Kind)
 		w.id.SetText(c.ID)
 		w.parent.SetText(c.Parent)
 		w.captionLabel.SetText("Текст")
-		w.caption.SetText(c.Text)
+		if c.Kind != "Memo" {
+			w.caption.SetText(c.Text)
+		}
 		w.geometryLabel.SetText("X   Y   Ширина   Высота")
 		w.geometry.SetText(fmt.Sprintf("%d %d %d %d", c.X, c.Y, c.Width, c.Height))
-		return
+		return w.refreshExtended(c)
 	}
 	w.selection.SetText("Форма")
 	w.id.SetText("")
@@ -172,6 +189,59 @@ func (w *window) refreshInspector() {
 	w.caption.SetText(w.doc.Title)
 	w.geometryLabel.SetText("Ширина   Высота")
 	w.geometry.SetText(fmt.Sprintf("%d %d", w.doc.Width, w.doc.Height))
+	return w.refreshExtended(forms.Control{})
+}
+
+func (w *window) refreshExtended(c forms.Control) error {
+	var memoParent, checkParent ui.Container
+	var multiline, label string
+	switch c.Kind {
+	case "CheckBox":
+		checkParent = w.form
+		want := c.Checked != nil && *c.Checked
+		if w.checked.Checked() != want {
+			// A CheckBox can prepare its value before Run or while detached.
+			if err := w.checked.SetParent(nil); err != nil {
+				return err
+			}
+			w.checked.SetChecked(want)
+		}
+	case "Memo":
+		memoParent = w.form
+		multiline = c.Text
+		label = "Начальный текст"
+		w.captionLabel.SetText("Текст — в поле ниже")
+		w.caption.SetText("")
+	case "ComboBox", "ListBox":
+		memoParent = w.form
+		multiline = formatItemLines(c.Items)
+		label = "Пункты (по одному в строке)"
+		w.captionLabel.SetText("Индекс с нуля (пусто — без выбора)")
+		value := ""
+		if c.SelectedIndex != nil {
+			value = strconv.Itoa(*c.SelectedIndex)
+		}
+		w.caption.SetText(value)
+	default:
+		label = "‹ / › выбирают любой контрол."
+	}
+	w.extendedLabel.SetText(label)
+	// Hide the outgoing editor before showing its replacement in the same area.
+	if checkParent == nil {
+		if err := w.checked.SetParent(nil); err != nil {
+			return err
+		}
+	}
+	if memoParent != nil {
+		w.multiline.SetText(multiline)
+	}
+	if err := w.multiline.SetParent(memoParent); err != nil {
+		return err
+	}
+	if checkParent != nil {
+		return w.checked.SetParent(checkParent)
+	}
+	return nil
 }
 
 func (w *window) applyInspector() error {
@@ -192,7 +262,9 @@ func (w *window) applyInspector() error {
 		next.Controls = append([]forms.Control(nil), next.Controls...)
 		c := &next.Controls[i]
 		c.Parent = w.parent.Text()
-		c.Text = w.caption.Text()
+		if err := applyControlProperties(c, w.caption.Text(), w.multiline.Text(), w.checked.Checked()); err != nil {
+			return err
+		}
 		c.X, c.Y, c.Width, c.Height = value[0], value[1], value[2], value[3]
 	}
 	if err := next.Validate(); err != nil {
@@ -221,7 +293,7 @@ func parseGeometry(text string, count int) ([]int, error) {
 
 func (w *window) update(err error, status string) {
 	if err == nil {
-		w.refreshInspector()
+		err = w.refreshInspector()
 		w.surface.Redraw()
 	}
 	w.report(err, status)
@@ -231,8 +303,8 @@ func (w *window) report(err error, status string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		runes := []rune(strings.ReplaceAll(err.Error(), "\n", " "))
-		if len(runes) > 102 {
-			runes = append(runes[:101], '…')
+		if len(runes) > 78 {
+			runes = append(runes[:77], '…')
 		}
 		status = "Ошибка: " + string(runes)
 	}

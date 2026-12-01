@@ -124,6 +124,14 @@ func (e *editor) add(kind string) {
 		c.Text = "Кнопка"
 	case "Label":
 		c.Text = "Подпись"
+	case "CheckBox":
+		c.Text = "Флажок"
+	case "ComboBox":
+		c.Width, c.Height = 148, 36
+	case "ListBox":
+		c.Width, c.Height = 148, 96
+	case "Memo":
+		c.Width, c.Height = 176, 88
 	}
 	if i := e.controlIndex(e.selected); i >= 0 && e.doc.Controls[i].Kind == "Panel" {
 		c.Parent = e.selected
@@ -197,16 +205,39 @@ func (e *editor) shapes() []shape {
 			if visible.Empty() {
 				continue
 			}
-			label := c.Kind
-			if c.Text != "" {
-				label += ": " + c.Text
-			}
-			byPosition = append(byPosition, shape{id: c.ID, label: label, bounds: bounds, clip: clip})
+			byPosition = append(byPosition, shape{id: c.ID, label: canvasLabel(c), bounds: bounds, clip: clip})
 			walk(c.ID, pos, visible)
 		}
 	}
 	walk("", image.Point{}, e.view.page)
 	return byPosition
+}
+
+func canvasLabel(c forms.Control) string {
+	label := c.Kind
+	value := c.Text
+	switch c.Kind {
+	case "CheckBox":
+		if c.Checked != nil && *c.Checked {
+			label += " [x]"
+		} else {
+			label += " [ ]"
+		}
+	case "ComboBox", "ListBox":
+		if c.SelectedIndex == nil {
+			return label + " — без выбора"
+		}
+		index := *c.SelectedIndex
+		label += fmt.Sprintf(" [%d]", index)
+		if index >= 0 && index < len(c.Items) {
+			value = c.Items[index]
+		}
+	}
+	line, _, _ := strings.Cut(value, "\n")
+	if line != "" {
+		label += ": " + line
+	}
+	return label
 }
 
 func (e *editor) startDrag(p image.Point) {

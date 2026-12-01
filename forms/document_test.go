@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -126,6 +127,59 @@ func TestWritePropagatesOutputError(t *testing.T) {
 	fail := failingWriter{errors.New("output unavailable")}
 	if err := doc.Write(fail); !errors.Is(err, fail.err) {
 		t.Fatalf("Write error = %v, want %v", err, fail.err)
+	}
+}
+
+func TestExtendedFormRoundTripAndBuild(t *testing.T) {
+	initial := `{"version":1,"width":500,"height":280,"controls":[
+		{"id":"check","kind":"CheckBox","text":"Согласен","checked":true,"x":10,"y":10,"width":100,"height":32},
+		{"id":"combo","kind":"ComboBox","items":["","Повтор","Повтор"],"selectedIndex":2,"x":10,"y":50,"width":100,"height":32},
+		{"id":"list","kind":"ListBox","items":["Первый","Второй"],"x":10,"y":90,"width":100,"height":80},
+		{"id":"memo","kind":"Memo","text":"Первая\nВторая","x":120,"y":10,"width":180,"height":150}]}`
+	doc, err := forms.Read(strings.NewReader(initial))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := doc.Write(&data); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := forms.Read(&data)
+	if err != nil || !reflect.DeepEqual(reopened, doc) {
+		t.Fatalf("reopened form differs: %v, %v", reopened, err)
+	}
+	form, controls, err := reopened.Build()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		if err == nil || !strings.Contains(err.Error(), "CheckBox requires the Linux/amd64 GTK4 backend") || form != nil || controls != nil {
+			t.Fatalf("unexpected unsupported-platform result: %v, %v, %v", form, controls, err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer form.Destroy()
+	combo := controls["combo"].(*ui.ComboBox)
+	if !controls["check"].(*ui.CheckBox).Checked() || combo.SelectedIndex() != 2 ||
+		!reflect.DeepEqual(combo.Items(), []string{"", "Повтор", "Повтор"}) ||
+		controls["list"].(*ui.ListBox).SelectedIndex() != -1 ||
+		controls["memo"].(*ui.Memo).Text() != "Первая\nВторая" {
+		t.Fatal("loaded state differs from the form document")
+	}
+}
+
+func TestRejectInvalidListInitialSelection(t *testing.T) {
+	for _, kind := range []string{"ComboBox", "ListBox"} {
+		for _, invalid := range []int{-1, 2} {
+			doc := forms.Document{Version: 1, Width: 200, Height: 100, Controls: []forms.Control{{
+				ID: "list", Kind: kind, Width: 120, Height: 60, Items: []string{"A", "B"}, SelectedIndex: &invalid,
+			}}}
+			var data bytes.Buffer
+			err := doc.Write(&data)
+			if err == nil || !strings.Contains(err.Error(), "controls[0].selectedIndex") || data.Len() != 0 {
+				t.Fatalf("%s index %d: error=%v, output bytes=%d", kind, invalid, err, data.Len())
+			}
+		}
 	}
 }
 

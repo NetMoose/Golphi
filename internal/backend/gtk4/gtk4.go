@@ -16,6 +16,7 @@ import (
 )
 
 type api struct {
+	controlsAPI
 	allocate                                  func(uintptr, int32, int32, int32, uintptr)
 	computeBounds                             func(uintptr, uintptr, *[4]float32) int32
 	translate                                 func(uintptr, *[2]float32) uintptr
@@ -54,20 +55,25 @@ type api struct {
 	iteration                              func(uintptr, int32) int32
 }
 type peer struct {
-	handle, fixed uintptr
-	kind          backend.Kind
-	parent        backend.Peer
-	bounds        backend.Bounds
-	generation    uint64
-	signal        uint64
-	token         uintptr
-	canvas        *nativeDesignerSurface
+	handle, fixed   uintptr
+	content, buffer uintptr
+	signalObject    uintptr
+	kind            backend.Kind
+	parent          backend.Peer
+	bounds          backend.Bounds
+	generation      uint64
+	signal          uint64
+	token           uintptr
+	memoQueued      bool
+	memoWriting     bool
+	canvas          *nativeDesignerSurface
 }
 type driver struct {
 	fenced        bool
 	generation    uint64
 	retired       []backend.Peer
 	callbackDepth int
+	memoQueue     []uintptr
 
 	api           api
 	library       uintptr
@@ -104,8 +110,13 @@ var registry = struct {
 var sequence atomic.Uint64
 var trampolineOnce sync.Once
 var clickedTrampoline, changedTrampoline, closeTrampoline uintptr
+var toggledTrampoline, selectedTrampoline uintptr
 
 func callback(token uintptr, kind backend.EventKind) {
+	routeCallback(token, kind, true)
+}
+
+func routeCallback(token uintptr, kind backend.EventKind, native bool) {
 	var d *driver
 	failure := backend.Capture(func() {
 		registry.Lock()
@@ -122,15 +133,35 @@ func callback(token uintptr, kind backend.EventKind) {
 		if p == nil || p.token != token {
 			return
 		}
+		if kind == backend.Change && p.kind == backend.Memo {
+			// A TextBuffer emission occurs before GTK finishes the edit. Do
+			// not let Go handlers mutate the buffer until GTK has unwound.
+			if native {
+				if !p.memoWriting && !p.memoQueued {
+					p.memoQueued = true
+					d.memoQueue = append(d.memoQueue, token)
+				}
+				return
+			}
+			if !p.memoQueued {
+				return
+			}
+			p.memoQueued = false
+		}
 		d.callbackDepth++
 		defer func() { d.callbackDepth-- }()
 		event := backend.Event{Kind: kind, Peer: e.id, Generation: p.generation}
-		if kind == backend.Change {
-			p, ok := d.peers[e.id]
-			if !ok {
-				return
+		switch kind {
+		case backend.Change:
+			if p.kind == backend.Memo {
+				event.Text = d.readBuffer(p)
+			} else {
+				event.Text = d.api.getEdit(p.handle)
 			}
-			event.Text = d.api.getEdit(p.handle)
+		case backend.CheckedChange:
+			event.Checked = d.api.checkGet(p.handle) != 0
+		case backend.SelectionChange:
+			event.SelectedIndex = d.readSelection(p)
 		}
 		if d.callbacks.Event != nil {
 			d.callbacks.Event(event)
@@ -142,6 +173,8 @@ func callback(token uintptr, kind backend.EventKind) {
 }
 func clicked(_, token uintptr)            { callback(token, backend.Click) }
 func changed(_, token uintptr)            { callback(token, backend.Change) }
+func toggled(_, token uintptr)            { callback(token, backend.CheckedChange) }
+func selected(_, _, token uintptr)        { callback(token, backend.SelectionChange) }
 func closeRequest(_, token uintptr) int32 { callback(token, backend.CloseRequest); return 1 }
 func (d *driver) latch(p *backend.Panic) {
 	if d.failure != nil {
@@ -183,6 +216,7 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 	} {
 		purego.RegisterLibFunc(s.p, lib, s.n)
 	}
+	a.controlsAPI.register(lib)
 	if a.initCheck() == 0 {
 		return errors.New("gtk_init_check failed (display unavailable)")
 	}
@@ -190,6 +224,8 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 		clickedTrampoline = purego.NewCallback(clicked)
 		changedTrampoline = purego.NewCallback(changed)
 		closeTrampoline = purego.NewCallback(closeRequest)
+		toggledTrampoline = purego.NewCallback(toggled)
+		selectedTrampoline = purego.NewCallback(selected)
 	})
 	d.context = a.contextRef(a.contextDefault())
 	if d.context == 0 {
@@ -223,6 +259,9 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 	if err := validDimensions(c.Bounds); err != nil {
 		return 0, err
 	}
+	if err := validateControlState(c.Kind, c.Control); err != nil {
+		return 0, err
+	}
 	var parent *peer
 	if c.Kind != backend.Form {
 		var err error
@@ -252,7 +291,9 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 	case backend.Label:
 		p.handle = a.labelNew(c.Text)
 	default:
-		return 0, errors.New("unknown GTK kind")
+		if err := d.createExtended(p, c); err != nil {
+			return 0, err
+		}
 	}
 	if p.handle == 0 {
 		return 0, errors.New("GTK widget creation failed")
@@ -298,6 +339,7 @@ func (d *driver) connect(id backend.Peer, p *peer) {
 	a := &d.api
 	var signal string
 	var cb uintptr
+	object := p.handle
 	switch p.kind {
 	case backend.Form:
 		signal = "close-request"
@@ -308,6 +350,20 @@ func (d *driver) connect(id backend.Peer, p *peer) {
 	case backend.Button:
 		signal = "clicked"
 		cb = clickedTrampoline
+	case backend.CheckBox:
+		signal = "toggled"
+		cb = toggledTrampoline
+	case backend.ComboBox:
+		signal = "notify::selected"
+		cb = selectedTrampoline
+	case backend.ListBox:
+		signal = "row-selected"
+		cb = selectedTrampoline
+		object = p.content
+	case backend.Memo:
+		signal = "changed"
+		cb = changedTrampoline
+		object = p.buffer
 	}
 	if cb != 0 {
 		p.token = uintptr(sequence.Add(1))
@@ -317,7 +373,8 @@ func (d *driver) connect(id backend.Peer, p *peer) {
 			id backend.Peer
 		}{d, id}
 		registry.Unlock()
-		p.signal = a.connect(p.handle, signal, cb, p.token, 0, 0)
+		p.signalObject = object
+		p.signal = a.connect(object, signal, cb, p.token, 0, 0)
 	}
 }
 func (d *driver) Destroy(id backend.Peer) error {
@@ -335,12 +392,7 @@ func (d *driver) Destroy(id backend.Peer) error {
 		p.canvas.close()
 		p.canvas = nil
 	}
-	registry.Lock()
-	delete(registry.entries, p.token)
-	registry.Unlock()
-	if p.signal != 0 {
-		d.api.disconnect(p.handle, p.signal)
-	}
+	d.invalidate(p)
 	if p.kind == backend.Form || p.kind == backend.Panel {
 		// Fence all child callback roots before destroying their native parent.
 		for child, q := range d.peers {
@@ -374,6 +426,17 @@ func (d *driver) SetText(id backend.Peer, s string) error {
 		d.api.buttonText(p.handle, s)
 	case backend.Label:
 		d.api.labelText(p.handle, s)
+	case backend.CheckBox:
+		d.api.checkSetText(p.handle, s)
+	case backend.Memo:
+		// The core reads the actual text and publishes this write. A prior
+		// queued native change is superseded by the programmatic value.
+		p.memoQueued = false
+		p.memoWriting = true
+		func() {
+			defer func() { p.memoWriting = false }()
+			d.api.bufferSetText(p.buffer, s, -1)
+		}()
 	}
 	return nil
 }
@@ -391,6 +454,10 @@ func (d *driver) Text(id backend.Peer) (string, error) {
 		return d.api.getButton(p.handle), nil
 	case backend.Label:
 		return d.api.getLabel(p.handle), nil
+	case backend.CheckBox:
+		return d.api.checkText(p.handle), nil
+	case backend.Memo:
+		return d.readBuffer(p), nil
 	default:
 		return "", nil
 	}
@@ -425,6 +492,10 @@ func (d *driver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 	for !d.quit {
 		d.releaseRetired()
 		d.pending.Swap(false)
+		d.deliverMemoChanges()
+		if d.quit {
+			break
+		}
 		if dispatch != nil {
 			if p := dispatch(); p != nil {
 				d.latch(p)
@@ -433,7 +504,7 @@ func (d *driver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 		if d.quit {
 			break
 		}
-		if d.pending.Load() {
+		if d.pending.Load() || len(d.memoQueue) != 0 {
 			continue
 		}
 		// wakeup is sticky through the next iteration, closing the check/sleep race.
@@ -451,6 +522,7 @@ func (d *driver) Close() error {
 	d.ready = false
 	d.mu.Unlock()
 	d.releaseRetired()
+	d.memoQueue = nil
 	for id := range d.peers {
 		_ = d.Destroy(id)
 	}

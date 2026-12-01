@@ -2,6 +2,7 @@ package forms
 
 import (
 	"fmt"
+	"runtime"
 
 	"github.com/NetMoose/Golphi/ui"
 )
@@ -15,6 +16,8 @@ type visualControl interface {
 type controlKind struct {
 	name      string
 	container bool
+	choice    bool
+	linuxOnly bool
 	new       func(ui.Component) visualControl
 }
 
@@ -23,6 +26,10 @@ var kinds = []controlKind{
 	{name: "Edit", new: func(owner ui.Component) visualControl { return ui.NewEdit(owner) }},
 	{name: "Button", new: func(owner ui.Component) visualControl { return ui.NewButton(owner) }},
 	{name: "Panel", container: true, new: func(owner ui.Component) visualControl { return ui.NewPanel(owner) }},
+	{name: "CheckBox", linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewCheckBox(owner) }},
+	{name: "ComboBox", choice: true, linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewComboBox(owner) }},
+	{name: "ListBox", choice: true, linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewListBox(owner) }},
+	{name: "Memo", linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewMemo(owner) }},
 }
 
 func findKind(name string) *controlKind {
@@ -50,6 +57,13 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 	if err := d.Validate(); err != nil {
 		return nil, nil, err
 	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		for i, c := range d.Controls {
+			if findKind(c.Kind).linuxOnly {
+				return nil, nil, fmt.Errorf("controls[%d].kind: %s requires the Linux/amd64 GTK4 backend", i, c.Kind)
+			}
+		}
+	}
 	form := ui.NewForm()
 	form.SetTitle(d.Title)
 	form.SetClientSize(d.Width, d.Height)
@@ -57,11 +71,28 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 	// Build in document order so sibling creation order is independent of
 	// whether a parent appears before or after its children in the document.
 	byID := make(map[string]ui.Component, len(d.Controls))
-	for _, c := range d.Controls {
+	for i, c := range d.Controls {
 		control := findKind(c.Kind).new(form)
 		control.SetBounds(c.X, c.Y, c.Width, c.Height)
 		if textControl, ok := control.(interface{ SetText(string) }); ok {
 			textControl.SetText(c.Text)
+		}
+		switch v := control.(type) {
+		case *ui.CheckBox:
+			if c.Checked != nil {
+				v.SetChecked(*c.Checked)
+			}
+		case interface {
+			SetItems([]string)
+			SetSelectedIndex(int) error
+		}:
+			v.SetItems(c.Items)
+			if c.SelectedIndex != nil {
+				if err := v.SetSelectedIndex(*c.SelectedIndex); err != nil {
+					form.Destroy()
+					return nil, nil, fmt.Errorf("controls[%d].selectedIndex: %w", i, err)
+				}
+			}
 		}
 		byID[c.ID] = control
 	}

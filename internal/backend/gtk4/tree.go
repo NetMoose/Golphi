@@ -61,10 +61,12 @@ func (d *driver) invalidate(p *peer) {
 	delete(registry.entries, p.token)
 	registry.Unlock()
 	if p.signal != 0 {
-		d.api.disconnect(p.handle, p.signal)
+		d.api.disconnect(p.signalObject, p.signal)
+		p.signalObject = 0
 		p.signal = 0
 	}
 	p.token = 0
+	p.memoQueued = false
 }
 
 // Run calls this only after native iteration or dispatch has returned. In
@@ -131,6 +133,9 @@ func (d *driver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, err
 		if err := validText(n.Text); err != nil {
 			return tx, err
 		}
+		if err := validateControlState(n.Kind, n.Control); err != nil {
+			return tx, err
+		}
 		if c.FromAttached && n.Kind == backend.Edit {
 			s, err := d.SnapshotInput(n.Peer)
 			if err != nil {
@@ -170,17 +175,22 @@ func (tx *treeTransaction) restoreFocus(replacements map[backend.Peer]backend.Pe
 	focus := tx.focus
 	for old, id := range replacements {
 		p := tx.d.peers[old]
-		if p.kind != backend.Edit && p.kind != backend.Button {
+		if !tx.d.descendant(focus, p.handle) {
 			continue
 		}
-		if tx.d.descendant(focus, p.handle) {
-			q := tx.d.peers[id]
+		q := tx.d.peers[id]
+		switch p.kind {
+		case backend.Edit, backend.Button:
 			focus = q.handle
 			if q.kind == backend.Edit {
 				focus = tx.d.api.editableDelegate(q.handle)
 			}
-			break
+		case backend.CheckBox, backend.ComboBox, backend.ListBox, backend.Memo:
+			return tx.d.focusExtended(tx.form, q)
+		default:
+			continue
 		}
+		break
 	}
 	if tx.form != 0 {
 		tx.d.api.setFocus(tx.form, focus)
@@ -235,7 +245,7 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 				text = saved.Text
 				input = &saved
 			}
-			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: text, Bounds: n.Bounds, Input: input})
+			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: text, Bounds: n.Bounds, Input: input, Control: n.Control})
 			if err != nil {
 				return r, err
 			}

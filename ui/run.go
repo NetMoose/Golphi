@@ -91,7 +91,7 @@ func (f *Form) Run() (err error) {
 				bounds.Width, bounds.Height = 120, 28
 			}
 		}
-		cfg := backend.Config{Kind: c.kind, Text: c.text, Bounds: bounds, Input: c.copySavedInput()}
+		cfg := backend.Config{Kind: c.kind, Text: c.text, Bounds: bounds, Input: c.copySavedInput(), Control: c.controlState}
 		if c.parent != nil {
 			cfg.Parent = r.peers[c.parent.componentIdentity()]
 		}
@@ -242,6 +242,8 @@ func (r *application) event(e backend.Event) {
 			c.nativeClick()
 		case backend.Change:
 			c.nativeText(e.Text)
+		case backend.CheckedChange, backend.SelectionChange:
+			c.nativeControlValue(e)
 		}
 	}); p != nil {
 		r.failure(p)
