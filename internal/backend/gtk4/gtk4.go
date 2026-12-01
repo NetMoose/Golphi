@@ -61,6 +61,7 @@ type peer struct {
 	generation    uint64
 	signal        uint64
 	token         uintptr
+	canvas        *nativeDesignerSurface
 }
 type driver struct {
 	fenced        bool
@@ -69,6 +70,7 @@ type driver struct {
 	callbackDepth int
 
 	api           api
+	library       uintptr
 	peers         map[backend.Peer]*peer
 	next          backend.Peer
 	callbacks     backend.Callbacks
@@ -161,6 +163,7 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 	if e != nil {
 		return e
 	}
+	d.library = lib
 	// GTK installs process-wide TLS/handlers. Keep the library loaded for process
 	// lifetime; Close releases owned objects and callback roots, not GTK globals.
 	defer func() {
@@ -328,6 +331,10 @@ func (d *driver) Destroy(id backend.Peer) error {
 		return nil
 	}
 	delete(d.peers, id)
+	if p.canvas != nil {
+		p.canvas.close()
+		p.canvas = nil
+	}
 	registry.Lock()
 	delete(registry.entries, p.token)
 	registry.Unlock()

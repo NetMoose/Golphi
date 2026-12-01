@@ -105,6 +105,11 @@ func (f *Form) Run() (err error) {
 		r.peers[c] = p
 		r.components[p] = c
 		r.created = append(r.created, c)
+		if c.canvas != nil {
+			if err := r.attachDesignerSurface(c, p); err != nil {
+				return err
+			}
+		}
 		if r.failed {
 			return nil
 		}

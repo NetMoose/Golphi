@@ -54,6 +54,9 @@ func (d *driver) SnapshotInput(id backend.Peer) (backend.InputState, error) {
 	return s, validInput(s.Text, &s)
 }
 func (d *driver) invalidate(p *peer) {
+	if p.canvas != nil {
+		p.canvas.disable()
+	}
 	registry.Lock()
 	delete(registry.entries, p.token)
 	registry.Unlock()

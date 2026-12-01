@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/NetMoose/Golphi/internal/backend"
+	"github.com/NetMoose/Golphi/internal/designersurface"
 	"github.com/NetMoose/Golphi/internal/uithread"
 )
 
@@ -54,6 +55,7 @@ type component struct {
 	owned    map[*component]struct{}
 	children map[*component]struct{}
 	text     string
+	canvas   *designersurface.Surface
 	// savedInput belongs to logical preparation/detachment, never live peers.
 	savedInput *backend.InputState
 	// Native parent at logical destruction, while the peer awaits callback-safe release.
