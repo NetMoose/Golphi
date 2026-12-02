@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "title": "Golphi — форма из файла",
+  "width": 440,
+  "height": 170,
+  "controls": [
+    {"id": "name", "kind": "Edit", "text": "Мир", "x": 16, "y": 16, "width": 408, "height": 36},
+    {"id": "greet", "kind": "Button", "text": "Поздороваться", "x": 16, "y": 64, "width": 170, "height": 36},
+    {"id": "result", "kind": "Label", "text": "Введите имя и нажмите кнопку.", "x": 16, "y": 112, "width": 408, "height": 30}
+  ]
+}

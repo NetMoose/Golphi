@@ -30,6 +30,7 @@ type TreeNode struct {
 	Text       string
 	Bounds     Bounds
 	Input      *InputState
+	Control    ControlState
 }
 
 // TreeChange is validated by the core before any native operation. Target is
