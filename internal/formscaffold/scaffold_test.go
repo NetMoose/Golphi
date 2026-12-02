@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +74,17 @@ func TestGenerateScaffoldAndRefresh(t *testing.T) {
 	if created.BindingsPath != filepath.Join(dir, "main_form_gen.go") || !created.MainCreated {
 		t.Fatalf("unexpected result %+v", created)
 	}
+	for _, path := range []string{main, created.BindingsPath} {
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range f.Imports {
+			if imp.Name != nil && (imp.Name.Name != "_" || imp.Path.Value != `"embed"`) {
+				t.Errorf("%s unexpectedly renames import %s to %s", path, imp.Path.Value, imp.Name.Name)
+			}
+		}
+	}
 	if !bytes.Equal(readTestFile(t, form), originalJSON) {
 		t.Fatal("generator changed the saved form")
 	}
@@ -122,6 +135,8 @@ func TestGenerateRefusesConflictingOutputs(t *testing.T) {
 		{"reserved main identifier", "other.go", "package main\nvar main int\n"},
 		{"reserved generated type", "types.go", "package main\ntype MainForm struct{}\n"},
 		{"reserved explicit import name", "other.go", "package main\nimport NewMainForm \"fmt\"\nvar _ = NewMainForm.Sprint\n"},
+		{"bindings import conflict", "helpers.go", "package main\nvar bytes int\n"},
+		{"starter import conflict", "helpers.go", "package main\nvar os int\n"},
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -227,9 +242,6 @@ func TestGeneratedApplicationBuildsAndChecksStaleBindings(t *testing.T) {
 		"module scaffold.test\n\ngo 1.26.5\nrequire github.com/NetMoose/Golphi v0.0.0\nreplace github.com/NetMoose/Golphi => %q\n", root))
 	writeTestFile(t, filepath.Join(dir, "go.sum"), readTestFile(t, filepath.Join(root, "go.sum")))
 	form := filepath.Join(dir, "Моя форма.form.json")
-	writeTestFile(t, filepath.Join(dir, "helpers.go"), []byte(`package main
-var fmt, bytes, ui, forms, os int
-`))
 	controls := []testControl{
 		namedControl("Edit", "Name"), namedControl("Button", "Greet"),
 		namedControl("Label", "Result"), namedControl("Panel", "Group"),

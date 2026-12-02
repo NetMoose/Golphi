@@ -28,26 +28,26 @@ func renderBindings(doc *forms.Document, formName string) ([]byte, error) {
 package main
 
 import (
-	golphiBytes "bytes"
+	"bytes"
 	_ "embed"
-	golphiFmt "fmt"
+	"fmt"
 
-	golphiForms "github.com/NetMoose/Golphi/forms"
-	golphiUI "github.com/NetMoose/Golphi/ui"
+	"github.com/NetMoose/Golphi/forms"
+	"github.com/NetMoose/Golphi/ui"
 )
 `)
 	fmt.Fprintf(&src, "\n//go:embed %q\nvar golphiFormJSON []byte\n", formName)
-	src.WriteString("\n// MainForm provides typed access to controls in the saved form.\ntype MainForm struct {\n*golphiUI.Form\n")
+	src.WriteString("\n// MainForm provides typed access to controls in the saved form.\ntype MainForm struct {\n*ui.Form\n")
 	for _, c := range controls {
-		fmt.Fprintf(&src, "%s *golphiUI.%s\n", c.GoName, c.Kind)
+		fmt.Fprintf(&src, "%s *ui.%s\n", c.GoName, c.Kind)
 	}
 	src.WriteString(`}
 
 // NewMainForm creates the logical form. Attach handlers before calling Run.
 func NewMainForm() (*MainForm, error) {
-	doc, err := golphiForms.Read(golphiBytes.NewReader(golphiFormJSON))
+	doc, err := forms.Read(bytes.NewReader(golphiFormJSON))
 	if err != nil {
-		return nil, golphiFmt.Errorf("read embedded Golphi form: %w", err)
+		return nil, fmt.Errorf("read embedded Golphi form: %w", err)
 	}
 `)
 	index := "controls"
@@ -56,12 +56,12 @@ func NewMainForm() (*MainForm, error) {
 	}
 	fmt.Fprintf(&src, "native, %s, err := doc.Build()\n", index)
 	src.WriteString(`if err != nil {
-		return nil, golphiFmt.Errorf("build embedded Golphi form: %w", err)
+		return nil, fmt.Errorf("build embedded Golphi form: %w", err)
 	}
 	f := &MainForm{Form: native}
 `)
 	for _, c := range controls {
-		fmt.Fprintf(&src, `if f.%[1]s, err = golphiBind[*golphiUI.%[2]s](controls, %[3]q, %[1]q); err != nil {
+		fmt.Fprintf(&src, `if f.%[1]s, err = golphiBind[*ui.%[2]s](controls, %[3]q, %[1]q); err != nil {
 		native.Destroy()
 		return nil, err
 	}
@@ -70,10 +70,10 @@ func NewMainForm() (*MainForm, error) {
 	src.WriteString("return f, nil\n}\n")
 	if len(controls) != 0 {
 		src.WriteString(`
-func golphiBind[T golphiUI.Component](controls map[string]golphiUI.Component, id, name string) (T, error) {
+func golphiBind[T ui.Component](controls map[string]ui.Component, id, name string) (T, error) {
 	value, ok := controls[id].(T)
 	if !ok {
-		return value, golphiFmt.Errorf("Golphi field %s: control %q must be %T, got %T; update bindings", name, id, value, controls[id])
+		return value, fmt.Errorf("Golphi field %s: control %q must be %T, got %T; update bindings", name, id, value, controls[id])
 	}
 	return value, nil
 }
@@ -85,14 +85,14 @@ func golphiBind[T golphiUI.Component](controls map[string]golphiUI.Component, id
 const starterSource = `package main
 
 import (
-	golphiFmt "fmt"
-	golphiOS "os"
+	"fmt"
+	"os"
 )
 
 func main() {
 	if err := run(); err != nil {
-		golphiFmt.Fprintln(golphiOS.Stderr, err)
-		golphiOS.Exit(1)
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }
 

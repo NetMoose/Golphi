@@ -265,11 +265,15 @@ func checkDeclaration(path, name string, writeMain bool) error {
 		return fmt.Errorf("%s already declares %s; use a separate package for the Golphi scaffold", path, name)
 	}
 	switch name {
-	case "golphiBytes", "golphiFmt", "golphiForms", "golphiUI":
+	case "bytes", "fmt", "forms", "ui":
 		return fmt.Errorf("%s declares %s, which conflicts with an import of the generated bindings", path, name)
 	case "main":
 		return fmt.Errorf("%s declares main outside a function", path)
-	case "run", "golphiOS":
+	case "os":
+		if writeMain {
+			return fmt.Errorf("%s declares %s, which conflicts with an import of the starter main.go", path, name)
+		}
+	case "run":
 		if writeMain {
 			return fmt.Errorf("%s already declares %s; use a separate package for the Golphi scaffold", path, name)
 		}
