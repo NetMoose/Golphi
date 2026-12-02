@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -18,10 +21,12 @@ const (
 )
 
 type editor struct {
-	doc      *forms.Document
-	selected string
-	view     viewport
-	drag     dragOperation
+	doc       *forms.Document
+	selected  string
+	view      viewport
+	drag      dragOperation
+	savedPath string
+	savedForm []byte
 }
 
 type viewport struct {
@@ -50,20 +55,103 @@ func (e *editor) setDocument(doc *forms.Document) {
 	e.doc = doc
 	e.selected = ""
 	e.drag = dragOperation{}
+	e.savedPath = ""
+	e.savedForm = nil
+}
+
+func absoluteFormPath(path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("не удалось найти домашний каталог: %w", err)
+		}
+		path = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(path, "~"), "/"))
+	}
+	return filepath.Abs(path)
 }
 
 func (e *editor) load(path string) error {
+	path, err := absoluteFormPath(path)
+	if err != nil {
+		return err
+	}
+	doc, err := readForm(path)
+	if err != nil {
+		return err
+	}
+	snapshot, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	// Legacy names are a pending change until the user saves them.
+	doc.AssignGoNames()
+	e.setDocument(doc)
+	e.savedPath, e.savedForm = path, snapshot
+	return nil
+}
+
+func readForm(path string) (*forms.Document, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer file.Close()
-	doc, err := forms.Read(file)
+	return forms.Read(file)
+}
+
+func (e *editor) save(path string) error {
+	if path == "" {
+		return errors.New("укажите путь к файлу формы")
+	}
+	path, err := absoluteFormPath(path)
 	if err != nil {
 		return err
 	}
-	e.setDocument(doc)
+	snapshot, err := json.Marshal(e.doc)
+	if err != nil {
+		return err
+	}
+	if err := writeForm(path, e.doc); err != nil {
+		return err
+	}
+	e.savedPath, e.savedForm = path, snapshot
 	return nil
+}
+
+func (e *editor) scaffoldPath(path string) (string, error) {
+	if e.savedPath == "" {
+		return "", errors.New("сначала сохраните форму")
+	}
+	path, err := absoluteFormPath(path)
+	if err != nil {
+		return "", err
+	}
+	current, err := json.Marshal(e.doc)
+	if err != nil {
+		return "", err
+	}
+	if path != e.savedPath || !bytes.Equal(current, e.savedForm) {
+		return "", errors.New("сначала сохраните форму")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("откройте или сохраните форму заново: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("для генерации нужен обычный файл формы")
+	}
+	saved, err := readForm(path)
+	if err != nil {
+		return "", fmt.Errorf("откройте или сохраните форму заново: %w", err)
+	}
+	snapshot, err := json.Marshal(saved)
+	if err != nil {
+		return "", err
+	}
+	if !bytes.Equal(snapshot, e.savedForm) {
+		return "", errors.New("файл формы изменился: откройте или сохраните его заново")
+	}
+	return path, nil
 }
 
 func writeForm(path string, doc *forms.Document) error {
@@ -137,6 +225,7 @@ func (e *editor) add(kind string) {
 		c.Parent = e.selected
 	}
 	e.doc.Controls = append(e.doc.Controls, c)
+	e.doc.AssignGoNames()
 	e.selected = id
 	e.drag.active = false
 }

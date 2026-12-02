@@ -74,6 +74,8 @@ type driver struct {
 	retired       []backend.Peer
 	callbackDepth int
 	memoQueue     []uintptr
+	fileAPI       *fileDialogAPI
+	fileRequest   *fileDialogRequest
 
 	api           api
 	library       uintptr
@@ -402,6 +404,7 @@ func (d *driver) Destroy(id backend.Peer) error {
 		}
 	}
 	if p.kind == backend.Form {
+		d.cancelFileDialog()
 		d.api.windowDestroy(p.handle)
 	} else if parent := d.peers[p.parent]; parent != nil {
 		d.api.remove(parent.fixed, p.handle)
@@ -521,6 +524,7 @@ func (d *driver) Close() error {
 	d.closed = true
 	d.ready = false
 	d.mu.Unlock()
+	d.cancelFileDialog()
 	d.releaseRetired()
 	d.memoQueue = nil
 	for id := range d.peers {

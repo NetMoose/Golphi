@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/NetMoose/Golphi/forms"
 	"github.com/NetMoose/Golphi/internal/designersurface"
+	"github.com/NetMoose/Golphi/internal/formscaffold"
 	"github.com/NetMoose/Golphi/ui"
 )
 
@@ -17,7 +22,8 @@ const defaultPath = "main.form.json"
 type window struct {
 	editor
 	form                                           *ui.Form
-	path, id, parent, caption, geometry            *ui.Edit
+	id, goName, parent, caption, geometry          *ui.Edit
+	fileName                                       *ui.Label
 	selection, captionLabel, geometryLabel, status *ui.Label
 	extendedLabel                                  *ui.Label
 	multiline                                      *ui.Memo
@@ -34,13 +40,11 @@ func main() {
 
 func run(args []string) error {
 	w := window{editor: editor{doc: newDocument()}}
-	path := defaultPath
 	switch len(args) {
 	case 0:
 	case 1:
-		path = args[0]
-		if err := w.load(path); err != nil {
-			return fmt.Errorf("открыть %q: %w", path, err)
+		if err := w.load(args[0]); err != nil {
+			return fmt.Errorf("открыть %q: %w", args[0], err)
 		}
 	default:
 		return fmt.Errorf("использование: golphi-designer [файл.form.json]")
@@ -49,9 +53,9 @@ func run(args []string) error {
 	form := ui.NewForm()
 	w.form = form
 	form.SetTitle("Golphi — редактор формы")
-	form.SetClientSize(1008, 644)
+	form.SetClientSize(1008, 690)
 	w.build(form)
-	w.path.SetText(path)
+	w.refreshFileName()
 	if err := w.refreshInspector(); err != nil {
 		return err
 	}
@@ -85,18 +89,23 @@ func run(args []string) error {
 func (w *window) build(form *ui.Form) {
 	button(form, 10, 10, 100, "Новая", func() {
 		w.setDocument(newDocument())
-		w.path.SetText(defaultPath)
+		w.refreshFileName()
 		w.update(nil, "Создана пустая форма.")
 	})
 	button(form, 118, 10, 106, "Открыть", func() {
-		err := w.load(w.path.Text())
-		w.update(err, "Форма открыта.")
+		w.chooseFormFile(false)
 	})
 	button(form, 232, 10, 130, "Сохранить", func() {
-		err := writeForm(w.path.Text(), w.doc)
-		w.report(err, "Форма сохранена.")
+		if w.savedPath == "" {
+			w.chooseFormFile(true)
+			return
+		}
+		w.saveForm(w.savedPath)
 	})
-	w.path = edit(form, 370, 10, 628)
+	button(form, 370, 10, 158, "Сохранить как…", func() {
+		w.chooseFormFile(true)
+	})
+	w.fileName = label(form, 536, 14, 462, "")
 
 	label(form, 10, 63, 106, "Палитра")
 	for i, kind := range forms.Kinds() {
@@ -105,7 +114,13 @@ func (w *window) build(form *ui.Form) {
 			w.update(nil, "Контрол добавлен.")
 		})
 	}
-	w.status = label(form, 10, 603, 728, "")
+	button(form, 126, 603, 188, "Создать Go-каркас", func() {
+		w.generateScaffold(true)
+	})
+	button(form, 326, 603, 206, "Обновить привязки", func() {
+		w.generateScaffold(false)
+	})
+	w.status = label(form, 10, 648, 728, "")
 
 	const x, width = 754, 244
 	button(form, x, 63, 54, "‹", func() {
@@ -117,16 +132,18 @@ func (w *window) build(form *ui.Form) {
 		w.selectRelative(1)
 		w.update(nil, "")
 	})
-	label(form, x, 101, width, "ID (для Go)")
+	label(form, x, 101, width, "ID компонента")
 	w.id = edit(form, x, 126, width)
 	w.id.SetOnChange(func() { w.id.SetText(w.selected) })
-	label(form, x, 171, width, "ID родителя (пусто — форма)")
-	w.parent = edit(form, x, 196, width)
-	w.captionLabel = label(form, x, 241, width, "")
-	w.caption = edit(form, x, 266, width)
-	w.geometryLabel = label(form, x, 311, width, "")
-	w.geometry = edit(form, x, 336, width)
-	button(form, x, 386, width, "Применить свойства", func() {
+	label(form, x, 160, width, "Имя в Go")
+	w.goName = edit(form, x, 186, width)
+	label(form, x, 221, width, "ID родителя (пусто — форма)")
+	w.parent = edit(form, x, 247, width)
+	w.captionLabel = label(form, x, 286, width, "")
+	w.caption = edit(form, x, 311, width)
+	w.geometryLabel = label(form, x, 356, width, "")
+	w.geometry = edit(form, x, 381, width)
+	button(form, x, 431, width, "Применить свойства", func() {
 		err := w.applyInspector()
 		if err != nil {
 			w.report(err, "")
@@ -134,7 +151,7 @@ func (w *window) build(form *ui.Form) {
 		}
 		w.update(nil, "Свойства применены.")
 	})
-	button(form, x, 431, width, "Удалить выбранный", func() {
+	button(form, x, 476, width, "Удалить выбранный", func() {
 		if w.selected == "" {
 			w.report(nil, "Выберите контрол для удаления.")
 			return
@@ -142,13 +159,13 @@ func (w *window) build(form *ui.Form) {
 		w.removeSelected()
 		w.update(nil, "Контрол удалён.")
 	})
-	w.extendedLabel = label(form, x, 472, width, "")
+	w.extendedLabel = label(form, x, 517, width, "")
 	w.multiline = ui.NewMemo(form)
-	w.multiline.SetBounds(x, 500, width, 91)
+	w.multiline.SetBounds(x, 545, width, 91)
 	w.checked = ui.NewCheckBox(form)
 	w.checked.SetText("Отмечено при запуске")
-	w.checked.SetBounds(x, 470, width, 34)
-	label(form, x, 603, width, "Угол рамки меняет размер.")
+	w.checked.SetBounds(x, 515, width, 34)
+	label(form, x, 648, width, "Угол рамки меняет размер.")
 }
 
 func (w *window) layout(width, height int) []designersurface.Box {
@@ -173,6 +190,7 @@ func (w *window) refreshInspector() error {
 		c := w.doc.Controls[i]
 		w.selection.SetText(c.Kind)
 		w.id.SetText(c.ID)
+		w.goName.SetText(c.GoName)
 		w.parent.SetText(c.Parent)
 		w.captionLabel.SetText("Текст")
 		if c.Kind != "Memo" {
@@ -184,6 +202,7 @@ func (w *window) refreshInspector() error {
 	}
 	w.selection.SetText("Форма")
 	w.id.SetText("")
+	w.goName.SetText("")
 	w.parent.SetText("")
 	w.captionLabel.SetText("Заголовок формы")
 	w.caption.SetText(w.doc.Title)
@@ -245,6 +264,16 @@ func (w *window) refreshExtended(c forms.Control) error {
 }
 
 func (w *window) applyInspector() error {
+	next, err := w.inspectedDocument()
+	if err != nil {
+		return err
+	}
+	w.doc = next
+	w.drag.active = false
+	return nil
+}
+
+func (w *window) inspectedDocument() (*forms.Document, error) {
 	next := *w.doc
 	i := w.controlIndex(w.selected)
 	count := 2
@@ -253,7 +282,7 @@ func (w *window) applyInspector() error {
 	}
 	value, err := parseGeometry(w.geometry.Text(), count)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if i < 0 {
 		next.Title = w.caption.Text()
@@ -262,17 +291,57 @@ func (w *window) applyInspector() error {
 		next.Controls = append([]forms.Control(nil), next.Controls...)
 		c := &next.Controls[i]
 		c.Parent = w.parent.Text()
+		c.GoName = w.goName.Text()
 		if err := applyControlProperties(c, w.caption.Text(), w.multiline.Text(), w.checked.Checked()); err != nil {
-			return err
+			return nil, err
 		}
 		c.X, c.Y, c.Width, c.Height = value[0], value[1], value[2], value[3]
 	}
 	if err := next.Validate(); err != nil {
-		return err
+		return nil, err
 	}
-	w.doc = &next
-	w.drag.active = false
-	return nil
+	if err := next.ValidateGoNames(); err != nil {
+		return nil, err
+	}
+	return &next, nil
+}
+
+func (w *window) generateScaffold(createMain bool) {
+	path, err := w.scaffoldPath(w.savedPath)
+	if err != nil {
+		w.report(err, "")
+		return
+	}
+	next, err := w.inspectedDocument()
+	if err != nil {
+		w.report(fmt.Errorf("сначала примените свойства и сохраните форму: %w", err), "")
+		return
+	}
+	draft, err := json.Marshal(next)
+	if err != nil {
+		w.report(err, "")
+		return
+	}
+	if !bytes.Equal(draft, w.savedForm) {
+		w.report(errors.New("сначала примените свойства и сохраните форму"), "")
+		return
+	}
+	result, err := formscaffold.Generate(path, createMain)
+	if err != nil {
+		if result.BindingsPath != "" {
+			err = fmt.Errorf("привязки %s записаны: %w", filepath.Base(result.BindingsPath), err)
+		}
+		w.report(err, "")
+		return
+	}
+	switch {
+	case result.MainCreated:
+		w.report(nil, "Записаны "+filepath.Base(result.BindingsPath)+" и main.go.")
+	case createMain:
+		w.report(nil, "Привязки записаны. Существующий main.go сохранён.")
+	default:
+		w.report(nil, "Привязки обновлены: "+filepath.Base(result.BindingsPath))
+	}
 }
 
 func parseGeometry(text string, count int) ([]int, error) {
