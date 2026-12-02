@@ -27,7 +27,7 @@ review, commit и push. В конце открыть PR в develop. Валида
 - [x] 3.1 Повторить сквозную приёмку по инструкции на Linux/amd64 с GTK4/X11. Записать окружение, команды, результаты сохранения и повторного открытия, действия в нативных окнах и результаты сборки с CGO_ENABLED=0.
 - [x] 3.2 Проверить базовые тесты Go и применимые Linux native-регрессии, сборку прежних Windows-примеров, документацию и OpenSpec. Провести итоговое review, обновить отчёт, выполнить commit/push и открыть PR в develop.
 
-Итог реализации и приёмки описан в [отчёте Linux MVP](../../../docs/linux-designer-mvp.md).
+Итог реализации и приёмки описан в [отчёте Linux MVP](../../../../docs/linux-designer-mvp.md).
 Реализация отправлена в [PR #15](https://github.com/NetMoose/Golphi/pull/15) в `develop`.
 
 ## Workflow follow-up
