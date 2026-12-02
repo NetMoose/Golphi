@@ -31,6 +31,7 @@ type Document struct {
 // SelectedIndex leaves the list unselected. A nil Checked means unchecked.
 type Control struct {
 	ID            string   `json:"id"`
+	GoName        string   `json:"goName,omitempty"`
 	Kind          string   `json:"kind"`
 	Parent        string   `json:"parent,omitempty"`
 	Text          string   `json:"text,omitempty"`
@@ -105,6 +106,9 @@ func (d *Document) Validate() error {
 		if err := c.validate(); err != nil {
 			return fmt.Errorf("controls[%d].%w", i, err)
 		}
+	}
+	if err := d.validateGoNames(false); err != nil {
+		return err
 	}
 	return d.validateParents(ids)
 }
