@@ -8,6 +8,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,9 +26,12 @@ type window struct {
 	id, goName, parent, caption, geometry          *ui.Edit
 	fileName                                       *ui.Label
 	selection, captionLabel, geometryLabel, status *ui.Label
+	parentLabel, resizeHint                        *ui.Label
 	extendedLabel                                  *ui.Label
 	multiline                                      *ui.Memo
 	checked                                        *ui.CheckBox
+	dialogs                                        *ui.ListBox
+	dialogIDs                                      []string
 	surface                                        designersurface.Surface
 }
 
@@ -114,13 +118,24 @@ func (w *window) build(form *ui.Form) {
 			w.update(nil, "Контрол добавлен.")
 		})
 	}
+	label(form, 540, 586, 200, "Файловые диалоги")
+	w.dialogs = ui.NewListBox(form)
+	w.dialogs.SetBounds(540, 612, 200, 52)
+	w.dialogs.SetOnChange(func() {
+		w.selected = ""
+		if i := w.dialogs.SelectedIndex(); i >= 0 && i < len(w.dialogIDs) {
+			w.selected = w.dialogIDs[i]
+		}
+		w.drag.active = false
+		w.update(nil, "")
+	})
 	button(form, 126, 603, 188, "Создать Go-каркас", func() {
 		w.generateScaffold(true)
 	})
 	button(form, 326, 603, 206, "Обновить привязки", func() {
 		w.generateScaffold(false)
 	})
-	w.status = label(form, 10, 648, 728, "")
+	w.status = label(form, 10, 664, 728, "")
 
 	const x, width = 754, 244
 	button(form, x, 63, 54, "‹", func() {
@@ -137,7 +152,7 @@ func (w *window) build(form *ui.Form) {
 	w.id.SetOnChange(func() { w.id.SetText(w.selected) })
 	label(form, x, 160, width, "Имя в Go")
 	w.goName = edit(form, x, 186, width)
-	label(form, x, 221, width, "ID родителя (пусто — форма)")
+	w.parentLabel = label(form, x, 221, width, "ID родителя (пусто — форма)")
 	w.parent = edit(form, x, 247, width)
 	w.captionLabel = label(form, x, 286, width, "")
 	w.caption = edit(form, x, 311, width)
@@ -165,7 +180,7 @@ func (w *window) build(form *ui.Form) {
 	w.checked = ui.NewCheckBox(form)
 	w.checked.SetText("Отмечено при запуске")
 	w.checked.SetBounds(x, 515, width, 34)
-	label(form, x, 648, width, "Угол рамки меняет размер.")
+	w.resizeHint = label(form, x, 648, width, "Угол рамки меняет размер.")
 }
 
 func (w *window) layout(width, height int) []designersurface.Box {
@@ -186,11 +201,24 @@ func surfaceRect(r image.Rectangle) designersurface.Rect {
 }
 
 func (w *window) refreshInspector() error {
-	if i := w.controlIndex(w.selected); i >= 0 {
+	if err := w.refreshDialogs(); err != nil {
+		return err
+	}
+	i := w.controlIndex(w.selected)
+	fileDialog := i >= 0 && forms.IsFileDialog(w.doc.Controls[i].Kind)
+	if err := w.attachGeometryEditors(!fileDialog); err != nil {
+		return err
+	}
+	if i >= 0 {
 		c := w.doc.Controls[i]
 		w.selection.SetText(c.Kind)
 		w.id.SetText(c.ID)
 		w.goName.SetText(c.GoName)
+		if fileDialog {
+			w.captionLabel.SetText("Заголовок диалога")
+			w.caption.SetText(c.Text)
+			return w.refreshExtended(c)
+		}
 		w.parent.SetText(c.Parent)
 		w.captionLabel.SetText("Текст")
 		if c.Kind != "Memo" {
@@ -209,6 +237,49 @@ func (w *window) refreshInspector() error {
 	w.geometryLabel.SetText("Ширина   Высота")
 	w.geometry.SetText(fmt.Sprintf("%d %d", w.doc.Width, w.doc.Height))
 	return w.refreshExtended(forms.Control{})
+}
+
+func (w *window) refreshDialogs() error {
+	var ids, labels []string
+	selected := -1
+	for _, c := range w.doc.Controls {
+		if forms.IsFileDialog(c.Kind) {
+			if c.ID == w.selected {
+				selected = len(ids)
+			}
+			ids = append(ids, c.ID)
+			labels = append(labels, fmt.Sprintf("%s (%s)", c.GoName, c.Kind))
+		}
+	}
+	if w.dialogs.SelectedIndex() != selected || !slices.Equal(w.dialogs.Items(), labels) {
+		if err := w.dialogs.SetParent(nil); err != nil {
+			return err
+		}
+		w.dialogs.SetItems(labels)
+		if err := w.dialogs.SetSelectedIndex(selected); err != nil {
+			return err
+		}
+	}
+	if err := w.dialogs.SetParent(w.form); err != nil {
+		return err
+	}
+	w.dialogIDs = ids
+	return nil
+}
+
+func (w *window) attachGeometryEditors(show bool) error {
+	var parent ui.Container
+	if show {
+		parent = w.form
+	}
+	for _, c := range []interface{ SetParent(ui.Container) error }{
+		w.parentLabel, w.parent, w.geometryLabel, w.geometry, w.resizeHint,
+	} {
+		if err := c.SetParent(parent); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *window) refreshExtended(c forms.Control) error {
@@ -231,6 +302,10 @@ func (w *window) refreshExtended(c forms.Control) error {
 		label = "Начальный текст"
 		w.captionLabel.SetText("Текст — в поле ниже")
 		w.caption.SetText("")
+	case "OpenDialog", "SaveDialog":
+		memoParent = w.form
+		multiline = formatItemLines(c.Patterns)
+		label = "Шаблоны (по одному в строке)"
 	case "ComboBox", "ListBox":
 		memoParent = w.form
 		multiline = formatItemLines(c.Items)
@@ -276,26 +351,28 @@ func (w *window) applyInspector() error {
 func (w *window) inspectedDocument() (*forms.Document, error) {
 	next := *w.doc
 	i := w.controlIndex(w.selected)
-	count := 2
-	if i >= 0 {
-		count = 4
-	}
-	value, err := parseGeometry(w.geometry.Text(), count)
-	if err != nil {
-		return nil, err
-	}
 	if i < 0 {
+		value, err := parseGeometry(w.geometry.Text(), 2)
+		if err != nil {
+			return nil, err
+		}
 		next.Title = w.caption.Text()
 		next.Width, next.Height = value[0], value[1]
 	} else {
 		next.Controls = append([]forms.Control(nil), next.Controls...)
 		c := &next.Controls[i]
-		c.Parent = w.parent.Text()
+		if !forms.IsFileDialog(c.Kind) {
+			value, err := parseGeometry(w.geometry.Text(), 4)
+			if err != nil {
+				return nil, err
+			}
+			c.Parent = w.parent.Text()
+			c.X, c.Y, c.Width, c.Height = value[0], value[1], value[2], value[3]
+		}
 		c.GoName = w.goName.Text()
 		if err := applyControlProperties(c, w.caption.Text(), w.multiline.Text(), w.checked.Checked()); err != nil {
 			return nil, err
 		}
-		c.X, c.Y, c.Width, c.Height = value[0], value[1], value[2], value[3]
 	}
 	if err := next.Validate(); err != nil {
 		return nil, err

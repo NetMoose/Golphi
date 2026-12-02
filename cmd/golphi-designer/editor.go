@@ -204,7 +204,13 @@ func (e *editor) add(kind string) {
 			break
 		}
 	}
-	c := forms.Control{ID: id, Kind: kind, X: 16, Y: 16, Width: 120, Height: 32}
+	c := forms.Control{ID: id, Kind: kind}
+	if !forms.IsFileDialog(kind) {
+		c.X, c.Y, c.Width, c.Height = 16, 16, 120, 32
+		if i := e.controlIndex(e.selected); i >= 0 && e.doc.Controls[i].Kind == "Panel" {
+			c.Parent = e.selected
+		}
+	}
 	switch kind {
 	case "Panel":
 		c.Width, c.Height = 200, 125
@@ -220,9 +226,6 @@ func (e *editor) add(kind string) {
 		c.Width, c.Height = 148, 96
 	case "Memo":
 		c.Width, c.Height = 176, 88
-	}
-	if i := e.controlIndex(e.selected); i >= 0 && e.doc.Controls[i].Kind == "Panel" {
-		c.Parent = e.selected
 	}
 	e.doc.Controls = append(e.doc.Controls, c)
 	e.doc.AssignGoNames()
@@ -282,7 +285,9 @@ func (e *editor) shapes() []shape {
 	}
 	children := make(map[string][]forms.Control)
 	for _, c := range e.doc.Controls {
-		children[c.Parent] = append(children[c.Parent], c)
+		if !forms.IsFileDialog(c.Kind) {
+			children[c.Parent] = append(children[c.Parent], c)
+		}
 	}
 	byPosition := []shape{{label: e.doc.Title, bounds: e.view.page, clip: e.view.page}}
 	var walk func(string, image.Point, image.Rectangle)
