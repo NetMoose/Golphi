@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/NetMoose/Golphi/forms"
+	"github.com/NetMoose/Golphi/ui"
 )
 
 func TestCanvasDragUsesParentCoordinatesAndClipping(t *testing.T) {
@@ -124,5 +125,122 @@ func TestInspectorNavigationReachesClippedControls(t *testing.T) {
 		if e.selected != step.want {
 			t.Fatalf("step %d: selected %q, want %q", i, e.selected, step.want)
 		}
+	}
+}
+
+func TestScaffoldNeedsCurrentSavedDocument(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hello.form.json")
+	e := editor{doc: newDocument()}
+	e.add("Edit")
+	if c := e.doc.Controls[0]; c.GoName != "Edit1" {
+		t.Fatalf("new control has Go name %q", c.GoName)
+	}
+	if _, err := e.scaffoldPath(path); err == nil {
+		t.Fatal("allowed generation before saving")
+	}
+	if err := e.save(path); err != nil {
+		t.Fatal(err)
+	}
+	alias := dir + "/./hello.form.json"
+	if got, err := e.scaffoldPath(alias); err != nil || got != path {
+		t.Fatalf("saved path alias = %q, %v", got, err)
+	}
+	if _, err := e.scaffoldPath(filepath.Join(dir, "other.form.json")); err == nil {
+		t.Fatal("allowed generation at a different path")
+	}
+	e.doc.Controls[0].Y++
+	if _, err := e.scaffoldPath(path); err == nil {
+		t.Fatal("allowed generation with unsaved geometry")
+	}
+	e.doc.Controls[0].Y--
+	external := *e.doc
+	external.Title = "Changed outside the editor"
+	if err := writeForm(path, &external); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.scaffoldPath(path); err == nil {
+		t.Fatal("allowed generation after external modification")
+	}
+}
+
+func TestLegacyNamesNeedSavingBeforeScaffold(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.form.json")
+	d := newDocument()
+	d.Controls = []forms.Control{
+		{ID: "panel", Kind: "Panel", Width: 140, Height: 100},
+		{ID: "input", Kind: "Edit", Parent: "panel", Width: 80, Height: 32},
+	}
+	if err := writeForm(path, d); err != nil {
+		t.Fatal(err)
+	}
+	var e editor
+	if err := e.load(path); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.doc.Controls[1]; c.GoName != "Edit1" || c.ID != "input" || c.Parent != "panel" {
+		t.Fatalf("legacy control: %+v", c)
+	}
+	if _, err := e.scaffoldPath(path); err == nil {
+		t.Fatal("allowed generation before saving the assigned names")
+	}
+	e.doc.Controls[1].GoName = "Name"
+	if err := e.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.load(path); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.doc.Controls[1]; c.GoName != "Name" || c.ID != "input" || c.Parent != "panel" {
+		t.Fatalf("reopened control: %+v", c)
+	}
+	if _, err := e.scaffoldPath(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScaffoldWaitsForInspectorChangesToBeAppliedAndSaved(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "main.form.json")
+	w := window{editor: editor{doc: newDocument()}, form: ui.NewForm()}
+	defer w.form.Destroy()
+	w.add("Edit")
+	w.build(w.form)
+	w.path.SetText(path)
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.save(path); err != nil {
+		t.Fatal(err)
+	}
+
+	w.goName.SetText("Customer")
+	w.generateScaffold(true)
+	if !strings.Contains(w.status.Text(), "примените свойства") {
+		t.Fatalf("generation did not report unconfirmed inspector input: %q", w.status.Text())
+	}
+	for _, file := range []string{"main.go", "main_form_gen.go"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
+			t.Fatalf("%s created before inspector edits were applied: %v", file, err)
+		}
+	}
+
+	if err := w.applyInspector(); err != nil {
+		t.Fatal(err)
+	}
+	w.generateScaffold(true)
+	if !strings.Contains(w.status.Text(), "сначала сохраните форму") {
+		t.Fatalf("generation did not report pending form save: %q", w.status.Text())
+	}
+	if err := w.save(path); err != nil {
+		t.Fatal(err)
+	}
+	w.generateScaffold(true)
+	bindings, err := os.ReadFile(filepath.Join(dir, "main_form_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(bindings), "f.Customer") {
+		t.Fatalf("generated bindings do not include saved field: %s", bindings)
 	}
 }
