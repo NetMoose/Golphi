@@ -59,8 +59,19 @@ func (e *editor) setDocument(doc *forms.Document) {
 	e.savedForm = nil
 }
 
+func absoluteFormPath(path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("не удалось найти домашний каталог: %w", err)
+		}
+		path = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(path, "~"), "/"))
+	}
+	return filepath.Abs(path)
+}
+
 func (e *editor) load(path string) error {
-	path, err := filepath.Abs(path)
+	path, err := absoluteFormPath(path)
 	if err != nil {
 		return err
 	}
@@ -92,7 +103,7 @@ func (e *editor) save(path string) error {
 	if path == "" {
 		return errors.New("укажите путь к файлу формы")
 	}
-	path, err := filepath.Abs(path)
+	path, err := absoluteFormPath(path)
 	if err != nil {
 		return err
 	}
@@ -108,7 +119,10 @@ func (e *editor) save(path string) error {
 }
 
 func (e *editor) scaffoldPath(path string) (string, error) {
-	path, err := filepath.Abs(path)
+	if e.savedPath == "" {
+		return "", errors.New("сначала сохраните форму")
+	}
+	path, err := absoluteFormPath(path)
 	if err != nil {
 		return "", err
 	}

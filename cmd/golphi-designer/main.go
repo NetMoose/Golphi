@@ -22,7 +22,8 @@ const defaultPath = "main.form.json"
 type window struct {
 	editor
 	form                                           *ui.Form
-	path, id, goName, parent, caption, geometry    *ui.Edit
+	id, goName, parent, caption, geometry          *ui.Edit
+	fileName                                       *ui.Label
 	selection, captionLabel, geometryLabel, status *ui.Label
 	extendedLabel                                  *ui.Label
 	multiline                                      *ui.Memo
@@ -39,13 +40,11 @@ func main() {
 
 func run(args []string) error {
 	w := window{editor: editor{doc: newDocument()}}
-	path := defaultPath
 	switch len(args) {
 	case 0:
 	case 1:
-		path = args[0]
-		if err := w.load(path); err != nil {
-			return fmt.Errorf("открыть %q: %w", path, err)
+		if err := w.load(args[0]); err != nil {
+			return fmt.Errorf("открыть %q: %w", args[0], err)
 		}
 	default:
 		return fmt.Errorf("использование: golphi-designer [файл.form.json]")
@@ -56,7 +55,7 @@ func run(args []string) error {
 	form.SetTitle("Golphi — редактор формы")
 	form.SetClientSize(1008, 690)
 	w.build(form)
-	w.path.SetText(path)
+	w.refreshFileName()
 	if err := w.refreshInspector(); err != nil {
 		return err
 	}
@@ -90,18 +89,23 @@ func run(args []string) error {
 func (w *window) build(form *ui.Form) {
 	button(form, 10, 10, 100, "Новая", func() {
 		w.setDocument(newDocument())
-		w.path.SetText(defaultPath)
+		w.refreshFileName()
 		w.update(nil, "Создана пустая форма.")
 	})
 	button(form, 118, 10, 106, "Открыть", func() {
-		err := w.load(w.path.Text())
-		w.update(err, "Форма открыта.")
+		w.chooseFormFile(false)
 	})
 	button(form, 232, 10, 130, "Сохранить", func() {
-		err := w.save(w.path.Text())
-		w.report(err, "Форма сохранена.")
+		if w.savedPath == "" {
+			w.chooseFormFile(true)
+			return
+		}
+		w.saveForm(w.savedPath)
 	})
-	w.path = edit(form, 370, 10, 628)
+	button(form, 370, 10, 158, "Сохранить как…", func() {
+		w.chooseFormFile(true)
+	})
+	w.fileName = label(form, 536, 14, 462, "")
 
 	label(form, 10, 63, 106, "Палитра")
 	for i, kind := range forms.Kinds() {
@@ -303,7 +307,7 @@ func (w *window) inspectedDocument() (*forms.Document, error) {
 }
 
 func (w *window) generateScaffold(createMain bool) {
-	path, err := w.scaffoldPath(w.path.Text())
+	path, err := w.scaffoldPath(w.savedPath)
 	if err != nil {
 		w.report(err, "")
 		return

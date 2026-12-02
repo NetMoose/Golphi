@@ -206,7 +206,6 @@ func TestScaffoldWaitsForInspectorChangesToBeAppliedAndSaved(t *testing.T) {
 	defer w.form.Destroy()
 	w.add("Edit")
 	w.build(w.form)
-	w.path.SetText(path)
 	if err := w.refreshInspector(); err != nil {
 		t.Fatal(err)
 	}
@@ -243,4 +242,38 @@ func TestScaffoldWaitsForInspectorChangesToBeAppliedAndSaved(t *testing.T) {
 	if !strings.Contains(string(bindings), "f.Customer") {
 		t.Fatalf("generated bindings do not include saved field: %s", bindings)
 	}
+}
+
+func TestFormPathsExpandHome(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Run("save and reopen", func(t *testing.T) {
+		path := "~/main.form.json"
+		absolute := filepath.Join(dir, "main.form.json")
+		e := editor{doc: newDocument()}
+		e.add("Edit")
+		if err := e.save(path); err != nil {
+			t.Fatal(err)
+		}
+		var reopened editor
+		if err := reopened.load(path); err != nil {
+			t.Fatal(err)
+		}
+		got, err := reopened.scaffoldPath(path)
+		if err != nil || got != absolute {
+			t.Fatalf("path = %q, error = %v; want %q", got, err, absolute)
+		}
+	})
+	t.Run("embedded tilde is literal", func(t *testing.T) {
+		relative := filepath.Join("forms", "~draft.json")
+		want, err := filepath.Abs(relative)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := absoluteFormPath(relative)
+		if err != nil || got != want {
+			t.Fatalf("path = %q, error = %v; want %q", got, err, want)
+		}
+	})
 }
