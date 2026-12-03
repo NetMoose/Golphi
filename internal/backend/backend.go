@@ -80,7 +80,7 @@ type Callbacks struct {
 // Init may partially allocate: Close must work even after Init fails.
 // The event sink is synchronous and may cause nested native signals; adapters
 // guard every FFI entry using Capture and defer cleanup until Run has returned.
-// See docs/backend-contract.md for ownership, readiness, and teardown rules.
+// See docs/archive/dynamic-tree/backend-contract.md for ownership, readiness, and teardown rules.
 type Driver interface {
 	// PrepareTree starts a delivery fence and owns hidden attempt resources.
 	// A non-nil transaction MUST be returned with any error needing rollback

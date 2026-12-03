@@ -63,5 +63,9 @@ if ($Manual) {
     Invoke-NativeTest $BackendExe 'TestNativeDynamicTreeManual' 'manual-operator.log'
     Write-Host 'Ручной сценарий завершён с подтверждениями оператора. Это отдельное свидетельство; приложите снимок clipping.'
 } else {
-    Write-Host 'Ручной сценарий НЕ запускался. Для него повторите с -Manual; инструкция и команды: DETAILS-RU.md в архиве или docs/dynamic-tree-win32-integration.md в репозитории.'
+    $instructions = Join-Path $root 'docs/archive/dynamic-tree/dynamic-tree-win32-integration.md'
+    if (!(Test-Path -LiteralPath $instructions -PathType Leaf)) {
+        $instructions = Join-Path $root 'DETAILS-RU.md'
+    }
+    Write-Host "Ручной сценарий ещё не запускался. Повторите запуск с -Manual. Инструкция и команды в файле '$instructions'."
 }

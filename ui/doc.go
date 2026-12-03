@@ -6,6 +6,6 @@
 // Текущий логический API также поддерживает Panel и подготовку отсоединённых
 // поддеревьев во время Run. Общее ядро реализует транзакции и события дерева;
 // адаптеры GTK/Win32 реализуют этот протокол. Нативная интеграция проверяется
-// на Linux/X11 и Windows 11; результаты и границы — в docs/dynamic-tree-validation.md.
-// Подробнее см. docs/components-mvp.md.
+// на Linux/X11 и Windows 11; результаты и границы — в docs/archive/dynamic-tree/dynamic-tree-validation.md.
+// Подробнее см. docs/ru/reference/components.md.
 package ui

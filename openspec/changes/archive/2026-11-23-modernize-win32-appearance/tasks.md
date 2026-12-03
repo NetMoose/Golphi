@@ -37,11 +37,11 @@
 - После принятия результата и отдельного запроса пользователя слить PR в develop.
 - После завершения реализации отдельно синхронизировать specs и архивировать изменение; не включать merge/archive в выполненные implementation tasks заранее.
 
-Статус первого apply (2026-11-22): подготовка ресурсов 1.2–1.3 выполнена на Linux с Go 1.26.5, go-winres v0.3.3; генерация/сборка Windows и baseline-снимки на целевой ОС ещё ожидаются в 1.1/1.4. Шрифт backend пока не изменён. Инструкция — docs/win01-windows-stage1.md; отчёт — docs/win01-progress.md.
+Статус первого apply (2026-11-22): подготовка ресурсов 1.2–1.3 выполнена на Linux с Go 1.26.5, go-winres v0.3.3; генерация/сборка Windows и baseline-снимки на целевой ОС ещё ожидаются в 1.1/1.4. Шрифт backend пока не изменён. Инструкция — docs/archive/windows/win01-windows-stage1.md; отчёт — docs/archive/windows/win01-progress.md.
 
 Статус Windows этапа 1 (2026-11-22): baseline на 96/144 DPI — ManualBaseline=PASS, ExitCode=0; генерация обоих ресурсов go-winres v0.3.3 и GUI-сборка Go 1.26.5 windows/amd64 с CGO_ENABLED=0 прошли, SHA256 и XML совпали, ManualThemedLaunch=PASS. Задачи 1.1/1.4 выполнены; evidence — artifacts/win01-stage1-windows-20261122. Полная приёмка шрифта и visual styles по 4.1 не утверждается.
 
-Шрифтовой checkpoint (2026-11-22): код 2.1–2.4 и native readback/styles 3.2 подготовлен, review и cross-build пройдены, но целевые Windows-тесты ещё не исполнены — эти пункты пока открыты. Пример 3.1 собран на обеих целях; новые проверки передаются по docs/windows-font-verification.md.
+Шрифтовой checkpoint (2026-11-22): код 2.1–2.4 и native readback/styles 3.2 подготовлен, review и cross-build пройдены, но целевые Windows-тесты ещё не исполнены — эти пункты пока открыты. Пример 3.1 собран на обеих целях; новые проверки передаются по docs/archive/windows/windows-font-verification.md.
 
 Передача шрифтового этапа (2026-11-22): подготовлены пакет и русские инструкции 3.3, выполнены review/сборки/проверка ссылок и commit/push 3.4. Metadata — artifacts/win01-font/build.txt, пакет — artifacts/golphi-win01-font-windows.zip. Полноценные Windows-результаты Font/readback/fault/clipping/retained-transfer ожидаются; 2.1–2.5, 3.2 и итоговые 4.x не закрыты.
 

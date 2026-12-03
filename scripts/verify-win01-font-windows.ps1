@@ -69,7 +69,11 @@ try {
     $capture=Join-Path $scriptDirectory 'capture-win01-window-windows.ps1'
     Write-Host "Сначала снимок $hello для сравнения с прежним baseline на том же DPI."
     & $capture -Scale $Scale -Exe $hello -CaptureName 'hello-after' -OutputDirectory $OutputDirectory
-    Write-Host "Теперь откроется $appearance. Перед снимком выполните пункты из docs/windows-font-verification.md."
+    $instructions = Join-Path $root 'docs/archive/windows/windows-font-verification.md'
+    if (!(Test-Path -LiteralPath $instructions -PathType Leaf)) {
+        $instructions = Join-Path $root 'docs/windows-font-verification.md'
+    }
+    Write-Host "Теперь откроется $appearance. Перед снимком выполните пункты из '$instructions'."
     & $capture -Scale $Scale -Exe $appearance -CaptureName 'appearance' -OutputDirectory $OutputDirectory
     Write-Log 'ManualAppearance=PASS; два снимка и DPI окон записаны отдельными capture-журналами.'
     Write-Host "Запустите $tree для проверки прямого переноса поля."
