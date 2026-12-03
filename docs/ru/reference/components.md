@@ -48,4 +48,4 @@
 
 Вызывайте диалог на UI-потоке работающей формы. В GTK4 одновременно открыт один запрос. Ошибка запуска возвращается сразу, включая `ui.ErrFileDialogUnsupported` при отсутствии реализации. После успешного запуска `done(path, err)` вызывается на UI-потоке с путём, ошибкой либо `("", nil)` при отмене. Остановка приложения или уничтожение соответствующей формы или компонента подавляет вызов `done`.
 
-См. [контракт файловых диалогов](../../../openspec/changes/generate-go-form-scaffold/specs/native-file-dialogs/spec.md), [документы форм](../../../openspec/specs/form-documents/spec.md) и [пример подключения в редакторе](../guides/form-designer.md).
+См. [контракт файловых диалогов](../../../openspec/specs/native-file-dialogs/spec.md), [документы форм](../../../openspec/specs/form-documents/spec.md) и [пример подключения в редакторе](../guides/form-designer.md).
