@@ -4,12 +4,23 @@
 
 The designer runs on Linux/amd64 in an X11 graphical session. File dialogs require GTK 4.10 or later. Use the Go version in [go.mod](../../../go.mod). The designer includes a control palette, a schematic canvas, and a property inspector. Run the application to see how its native controls look and behave.
 
-## Open an existing form
+## Install the designer
 
-Run the designer from the Golphi repository root with the [Hello form](../../../examples/designer-hello/hello.form.json). You can also select the form with **Открыть** (Open). Drag a control to move it or drag the lower-right corner of its border to resize it. Click **Сохранить как…** (Save As) and save a copy as `my.form.json` in the Golphi root.
+Install the published version from any directory:
 
 ```sh
-CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-hello/hello.form.json
+CGO_ENABLED=0 go install github.com/NetMoose/Golphi/cmd/golphi-designer@latest
+golphi-designer
+```
+
+If the shell cannot find `golphi-designer`, add Go's binary directory to `PATH`. It is `GOBIN` when set, or the `bin` directory under the first `GOPATH` entry otherwise. To install a fixed version, use `@v0.0.1-alpha` in place of `@latest`.
+
+## Open an existing form
+
+The walkthroughs below use files from a Golphi checkout. From the repository root, open the [Hello form](../../../examples/designer-hello/hello.form.json) with the installed designer. You can also select the form with **Открыть** (Open). Drag a control to move it or drag the lower-right corner of its border to resize it. Click **Сохранить как…** (Save As) and save a copy as `my.form.json` in the Golphi root.
+
+```sh
+golphi-designer examples/designer-hello/hello.form.json
 ```
 
 Run the [designer Hello example](../../../examples/designer-hello/main.go) from the same directory:
@@ -23,17 +34,17 @@ Enter a name and click **Поздороваться** (Greet). The label display
 The [note settings example](../../../examples/designer-notes/main.go) demonstrates ComboBox, ListBox, Memo, and CheckBox. List items go on separate lines, indices start at zero, and leaving the initial index blank lets the list start with no selection.
 
 ```sh
-CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-notes/notes.form.json
+golphi-designer examples/designer-notes/notes.form.json
 CGO_ENABLED=0 go run ./examples/designer-notes
 ```
 
 ## Create an application in a separate Go module
 
 1. Create a new `$HOME/golphi-first-app` directory and add Golphi by following the [quick start steps](quick-start.md#add-golphi-to-a-separate-module).
-2. From the Golphi checkout root, start the designer with a blank form:
+2. From your new module directory, start the installed designer with a blank form:
 
    ```sh
-   CGO_ENABLED=0 go run ./cmd/golphi-designer
+   golphi-designer
    ```
 
 3. Add an Edit, a Button, and a Label from **Палитра** (Palette). Move each control away from its starting position before adding the next, and leave room in the label for the greeting. Select each control, set its **Имя в Go** (Go name) to `Name`, `Greet`, or `Result` respectively, and click **Применить свойства** (Apply properties). You can give the Button a `Greet` caption in the **Текст** (Text) field.
