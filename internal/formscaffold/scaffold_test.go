@@ -247,6 +247,8 @@ func TestGeneratedApplicationBuildsAndChecksStaleBindings(t *testing.T) {
 		namedControl("Label", "Result"), namedControl("Panel", "Group"),
 		namedControl("CheckBox", "Checked"), namedControl("ComboBox", "Options"),
 		namedControl("ListBox", "List"), namedControl("Memo", "Notes"),
+		{ID: "open-file", Kind: "OpenDialog", GoName: "OpenFile"},
+		{ID: "save-file", Kind: "SaveDialog", GoName: "SaveFile"},
 	}
 	createTestForm(t, form, controls...)
 	if _, err := Generate(form, true); err != nil {
@@ -260,8 +262,13 @@ func TestBuild(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	defer f.Destroy()
 	f.Name.SetText("Ada")
-	f.Greet.SetOnClick(func(){ f.Result.SetText(f.Name.Text()) })
+	f.Greet.SetOnClick(func(){
+		_ = f.OpenFile.Show(func(path string, err error) { f.Result.SetText(path) })
+		_ = f.SaveFile.Show(func(path string, err error) { f.Result.SetText(path) })
+	})
 	if f.Form == nil || f.Group == nil || f.Checked == nil || f.Options == nil || f.List == nil || f.Notes == nil { t.Fatal("missing field") }
+	if f.OpenFile.Owner() != f.Form || f.OpenFile.Parent() != nil ||
+		f.SaveFile.Owner() != f.Form || f.SaveFile.Parent() != nil { t.Fatal("dialogs must be owned by the form and have no visual parent") }
 }
 `))
 	goTest := func() {

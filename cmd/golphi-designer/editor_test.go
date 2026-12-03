@@ -4,6 +4,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,6 +126,77 @@ func TestInspectorNavigationReachesClippedControls(t *testing.T) {
 		if e.selected != step.want {
 			t.Fatalf("step %d: selected %q, want %q", i, e.selected, step.want)
 		}
+	}
+}
+
+func TestAddFileDialogsSelectedFromPanel(t *testing.T) {
+	e := editor{doc: newDocument()}
+	e.add("Panel")
+	panel := e.selected
+	for _, kind := range []string{"OpenDialog", "SaveDialog"} {
+		e.selected = panel
+		e.add(kind)
+		c := e.doc.Controls[len(e.doc.Controls)-1]
+		if c.ID != e.selected || c.Kind != kind || c.GoName == "" {
+			t.Fatalf("new dialog: %+v, selected %q", c, e.selected)
+		}
+		if c.Parent != "" || c.X != 0 || c.Y != 0 || c.Width != 0 || c.Height != 0 {
+			t.Fatalf("dialog has visual properties: %+v", c)
+		}
+	}
+	if boxes := e.scene(720, 550); len(boxes) != 2 || boxes[1].id != panel {
+		t.Fatalf("dialogs appeared on canvas: %+v", boxes)
+	}
+}
+
+func TestFileDialogInspectorAndStrip(t *testing.T) {
+	w := window{editor: editor{doc: newDocument()}, form: ui.NewForm()}
+	defer w.form.Destroy()
+	w.build(w.form)
+	w.add("Panel")
+	w.add("OpenDialog")
+	openID := w.selected
+	w.add("SaveDialog")
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.dialogs.Items(); !slices.Equal(got, []string{"OpenDialog1 (OpenDialog)", "SaveDialog1 (SaveDialog)"}) || w.dialogs.SelectedIndex() != 1 {
+		t.Fatalf("strip items %v, selection %d", got, w.dialogs.SelectedIndex())
+	}
+
+	w.selectRelative(-1)
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	if w.id.Text() != openID || w.dialogs.SelectedIndex() != 0 || w.parent.Parent() != nil || w.geometry.Parent() != nil {
+		t.Fatal("dialog selection did not match the strip and nonvisual properties")
+	}
+	w.parent.SetText(w.doc.Controls[0].ID)
+	w.geometry.SetText("ignored")
+	w.goName.SetText("ImportFile")
+	w.caption.SetText("Открыть текст")
+	w.multiline.SetText("*.txt\n*.md")
+	if err := w.applyInspector(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "dialogs.form.json")
+	if err := w.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.load(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	c := w.doc.Controls[1]
+	if c.ID != openID || c.GoName != "ImportFile" || c.Text != "Открыть текст" ||
+		!slices.Equal(c.Patterns, []string{"*.txt", "*.md"}) || c.Parent != "" || c.Width != 0 {
+		t.Fatalf("reopened dialog: %+v", c)
+	}
+	if w.dialogs.Items()[0] != "ImportFile (OpenDialog)" || w.dialogs.SelectedIndex() != -1 ||
+		w.geometry.Parent() != w.form || w.multiline.Parent() != nil {
+		t.Fatal("opening the form did not refresh the strip and form inspector")
 	}
 }
 

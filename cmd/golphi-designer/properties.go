@@ -47,6 +47,12 @@ func applyControlProperties(c *forms.Control, value, multiline string, checked b
 		}
 	case "Memo":
 		c.Text = multiline
+	case "OpenDialog", "SaveDialog":
+		patterns, err := parseItemLines(multiline)
+		if err != nil {
+			return err
+		}
+		c.Text, c.Patterns = value, patterns
 	case "ComboBox", "ListBox":
 		items, err := parseItemLines(multiline)
 		if err != nil {

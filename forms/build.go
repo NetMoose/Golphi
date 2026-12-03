@@ -3,6 +3,7 @@ package forms
 import (
 	"fmt"
 	"runtime"
+	"strings"
 
 	"github.com/NetMoose/Golphi/ui"
 )
@@ -13,12 +14,18 @@ type visualControl interface {
 	SetParent(ui.Container) error
 }
 
+type fileDialogControl interface {
+	ui.Component
+	SetOptions(ui.FileDialogOptions)
+}
+
 type controlKind struct {
 	name      string
 	container bool
 	choice    bool
 	linuxOnly bool
 	new       func(ui.Component) visualControl
+	newDialog func(*ui.Form) fileDialogControl
 }
 
 var kinds = []controlKind{
@@ -30,6 +37,14 @@ var kinds = []controlKind{
 	{name: "ComboBox", choice: true, linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewComboBox(owner) }},
 	{name: "ListBox", choice: true, linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewListBox(owner) }},
 	{name: "Memo", linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewMemo(owner) }},
+	{name: "OpenDialog", newDialog: func(owner *ui.Form) fileDialogControl { return ui.NewOpenDialog(owner) }},
+	{name: "SaveDialog", newDialog: func(owner *ui.Form) fileDialogControl { return ui.NewSaveDialog(owner) }},
+}
+
+// IsFileDialog reports whether kind names a nonvisual file dialog component.
+func IsFileDialog(kind string) bool {
+	def := findKind(kind)
+	return def != nil && def.newDialog != nil
 }
 
 func findKind(name string) *controlKind {
@@ -72,7 +87,18 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 	// whether a parent appears before or after its children in the document.
 	byID := make(map[string]ui.Component, len(d.Controls))
 	for i, c := range d.Controls {
-		control := findKind(c.Kind).new(form)
+		kind := findKind(c.Kind)
+		if kind.newDialog != nil {
+			dialog := kind.newDialog(form)
+			dialog.SetOptions(ui.FileDialogOptions{
+				Title:      c.Text,
+				FilterName: strings.Join(c.Patterns, ", "),
+				Patterns:   c.Patterns,
+			})
+			byID[c.ID] = dialog
+			continue
+		}
+		control := kind.new(form)
 		control.SetBounds(c.X, c.Y, c.Width, c.Height)
 		if textControl, ok := control.(interface{ SetText(string) }); ok {
 			textControl.SetText(c.Text)
@@ -97,11 +123,15 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 		byID[c.ID] = control
 	}
 	for i, c := range d.Controls {
+		control, visual := byID[c.ID].(visualControl)
+		if !visual {
+			continue
+		}
 		var parent ui.Container = form
 		if c.Parent != "" {
 			parent = byID[c.Parent].(ui.Container)
 		}
-		if err := byID[c.ID].(visualControl).SetParent(parent); err != nil {
+		if err := control.SetParent(parent); err != nil {
 			form.Destroy()
 			return nil, nil, fmt.Errorf("controls[%d].parent: %w", i, err)
 		}

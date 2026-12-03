@@ -183,6 +183,60 @@ func TestRejectInvalidListInitialSelection(t *testing.T) {
 	}
 }
 
+func TestFileDialogsRoundTripAndBuild(t *testing.T) {
+	initial := `{"version":1,"width":200,"height":120,"controls":[
+		{"id":"open","kind":"OpenDialog","text":"Открыть файл","patterns":["*.txt","*.md"]},
+		{"id":"save","kind":"SaveDialog","text":"Сохранить файл"}]}`
+	doc, err := forms.Read(strings.NewReader(initial))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := doc.Write(&data); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := forms.Read(&data)
+	if err != nil || !reflect.DeepEqual(reopened, doc) {
+		t.Fatalf("reopened form differs: %v, %v", reopened, err)
+	}
+	form, controls, err := reopened.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, openOK := controls["open"].(*ui.OpenDialog)
+	save, saveOK := controls["save"].(*ui.SaveDialog)
+	if !openOK || !saveOK || open.Owner() != form || save.Owner() != form ||
+		open.Parent() != nil || save.Parent() != nil {
+		t.Fatalf("unexpected dialog components: %#v", controls)
+	}
+	form.Destroy()
+	if !open.Destroyed() || !save.Destroyed() {
+		t.Fatal("form destruction must destroy both dialogs")
+	}
+}
+
+func TestInvalidFileDialogProperties(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		control forms.Control
+		issue   string
+	}{
+		{"parent", forms.Control{ID: "test", Kind: "OpenDialog", Parent: "panel"}, ".parent"},
+		{"bounds", forms.Control{ID: "test", Kind: "SaveDialog", Y: 2}, ".y"},
+		{"pattern text", forms.Control{ID: "test", Kind: "OpenDialog", Patterns: []string{"\x00"}}, ".patterns"},
+		{"visual patterns", forms.Control{ID: "test", Kind: "Button", Width: 40, Height: 20, Patterns: []string{}}, ".patterns"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := forms.Document{Version: 1, Width: 200, Height: 100, Controls: []forms.Control{
+				{ID: "panel", Kind: "Panel", Width: 120, Height: 80}, tc.control,
+			}}
+			if err := doc.Validate(); err == nil || !strings.Contains(err.Error(), "controls[1]"+tc.issue) {
+				t.Fatalf("Validate error = %v, want mention of %s", err, tc.issue)
+			}
+		})
+	}
+}
+
 type failingWriter struct{ err error }
 
 func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }

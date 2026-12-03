@@ -25,10 +25,12 @@ type Document struct {
 	Controls []Control `json:"controls"`
 }
 
-// Control describes one component. An empty Parent denotes the form. Otherwise
-// Parent names a Panel by ID. Bounds are relative to the parent, in logical
+// Control describes one component. For visual controls, Parent names a Panel
+// by ID or is empty for the form. Bounds are relative to that parent in logical
 // units. Items and SelectedIndex apply to ComboBox and ListBox. A nil
 // SelectedIndex leaves the list unselected. A nil Checked means unchecked.
+// For file dialogs, Parent is empty, bounds are zero, Text is the title, and
+// Patterns optionally filters filenames.
 type Control struct {
 	ID            string   `json:"id"`
 	GoName        string   `json:"goName,omitempty"`
@@ -42,6 +44,7 @@ type Control struct {
 	Checked       *bool    `json:"checked,omitempty"`
 	Items         []string `json:"items,omitempty"`
 	SelectedIndex *int     `json:"selectedIndex,omitempty"`
+	Patterns      []string `json:"patterns,omitempty"`
 }
 
 // Read decodes and validates a single JSON form document.
@@ -137,6 +140,28 @@ func (c Control) validate() error {
 	}
 	if c.SelectedIndex != nil && (*c.SelectedIndex < 0 || *c.SelectedIndex >= len(c.Items)) {
 		return fmt.Errorf("selectedIndex: %d is out of range for %d items", *c.SelectedIndex, len(c.Items))
+	}
+	if def.newDialog != nil {
+		if c.Parent != "" {
+			return fmt.Errorf("parent: %s has no visual parent", c.Kind)
+		}
+		for _, bound := range []struct {
+			name  string
+			value int
+		}{{"x", c.X}, {"y", c.Y}, {"width", c.Width}, {"height", c.Height}} {
+			if bound.value != 0 {
+				return fmt.Errorf("%s: must be zero for %s", bound.name, c.Kind)
+			}
+		}
+		for i, pattern := range c.Patterns {
+			if err := checkText(pattern); err != nil {
+				return fmt.Errorf("patterns[%d]: %w", i, err)
+			}
+		}
+		return nil
+	}
+	if c.Patterns != nil {
+		return fmt.Errorf("patterns: %s has no filename patterns", c.Kind)
 	}
 	if c.X < 0 || c.X > math.MaxInt32 {
 		return errors.New("x: must be a nonnegative signed 32-bit integer")
