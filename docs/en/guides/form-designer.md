@@ -1,0 +1,88 @@
+**English** | [Русский](../../ru/guides/form-designer.md)
+
+# Form designer
+
+The designer runs on Linux/amd64 in an X11 graphical session. File dialogs require GTK 4.10 or later. Use the Go version in [go.mod](../../../go.mod). The designer includes a control palette, a schematic canvas, and a property inspector. Run the application to see how its native controls look and behave.
+
+## Open an existing form
+
+Run the designer from the Golphi repository root with the [Hello form](../../../examples/designer-hello/hello.form.json). You can also select the form with **Открыть** (Open). Drag a control to move it or drag the lower-right corner of its border to resize it. Click **Сохранить как…** (Save As) and save a copy as `my.form.json` in the Golphi root.
+
+```sh
+CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-hello/hello.form.json
+```
+
+Run the [designer Hello example](../../../examples/designer-hello/main.go) from the same directory:
+
+```sh
+CGO_ENABLED=0 go run ./examples/designer-hello -form my.form.json
+```
+
+Enter a name and click **Поздороваться** (Greet). The label displays a greeting. If you move the button in the designer and save the form, the same handler works with the new layout the next time you run the example.
+
+The [note settings example](../../../examples/designer-notes/main.go) demonstrates ComboBox, ListBox, Memo, and CheckBox. List items go on separate lines, indices start at zero, and leaving the initial index blank lets the list start with no selection.
+
+```sh
+CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-notes/notes.form.json
+CGO_ENABLED=0 go run ./examples/designer-notes
+```
+
+## Create an application in a separate Go module
+
+1. Create a new `$HOME/golphi-first-app` directory and add Golphi by following the [quick start steps](quick-start.md#add-golphi-to-a-separate-module).
+2. From the Golphi checkout root, start the designer with a blank form:
+
+   ```sh
+   CGO_ENABLED=0 go run ./cmd/golphi-designer
+   ```
+
+3. Add an Edit, a Button, and a Label from **Палитра** (Palette). Move each control away from its starting position before adding the next, and leave room in the label for the greeting. Select each control, set its **Имя в Go** (Go name) to `Name`, `Greet`, or `Result` respectively, and click **Применить свойства** (Apply properties). You can give the Button a `Greet` caption in the **Текст** (Text) field.
+4. Click **Сохранить** (Save) and choose `main.form.json` in your module directory. The designer prompts for a file on the first save. Subsequent clicks on **Сохранить** write to the selected path. Click **Создать Go-каркас** (Generate Go scaffold). The designer writes `main.go` and `main_form_gen.go` next to the form. The bindings embed the JSON in the binary and expose each control as a field with its Go type.
+5. In `main.go`, add this handler immediately before `return f.Run()`:
+
+   ```go
+   f.Greet.SetOnClick(func() {
+       f.Result.SetText("Hello, " + f.Name.Text() + "!")
+   })
+   ```
+
+6. Build and run the application from your module directory:
+
+   ```sh
+   cd "$HOME/golphi-first-app"
+   CGO_ENABLED=0 go mod tidy
+   CGO_ENABLED=0 go build -o golphi-first-app .
+   ./golphi-first-app
+   ```
+
+Enter `Ada` and click the button. The label should display `Hello, Ada!`. This application uses Edit, Button, and Label, so you can also [build it for Windows](windows.md).
+
+If you change a control's layout or initial text, save the form and rebuild. If you add or remove a control or change its type or Go name, save the form, click **Обновить привязки** (Update bindings), and rebuild. The designer updates `main_form_gen.go` and your handlers stay in `main.go`.
+
+To connect a form manually, use the [Hello source](../../../examples/designer-hello/main.go) as a template. `forms.Document.Build` returns the form and a map of components. Use the **ID компонента** (Component ID) from the inspector as the map key.
+
+## Add a file dialog
+
+1. Choose `OpenDialog` or `SaveDialog` in the palette. The component appears in the **Файловые диалоги** (File dialogs) list below the canvas.
+2. Select the component in the list. Fill in **Имя в Go** (Go name), **Заголовок диалога** (Dialog title), and **Шаблоны (по одному в строке)** (Patterns, one per line). For example, enter `*.json` as a pattern. Click **Применить свойства** (Apply properties), save the form, and update the bindings. The name `OpenDialog1` generates an `f.OpenDialog1` field of type `*ui.OpenDialog`.
+3. For a form with an `OpenButton` button and a `Status` label, add the following handler to `main.go` before `f.Run()`:
+
+   ```go
+   f.OpenButton.SetOnClick(func() {
+       err := f.OpenDialog1.Show(func(path string, err error) {
+           switch {
+           case err != nil:
+               f.Status.SetText(err.Error())
+           case path != "":
+               f.Status.SetText(path)
+           }
+       })
+       if err != nil {
+           f.Status.SetText(err.Error())
+       }
+   })
+   ```
+
+`SaveDialog.Show` selects a path for your code to write to. On cancellation, the result callback receives an empty path and `nil`.
+
+To open the dialog in a specific directory, set `ui.FileDialogOptions.InitialPath` to an absolute path ending in `/`, such as `/tmp/`, and pass the options to `f.OpenDialog1.SetOptions` before `f.Run()`. The call replaces all dialog options, so include the title and file patterns again if needed. See the [file dialog reference](../reference/components.md#file-dialogs) for callback rules and platform support.

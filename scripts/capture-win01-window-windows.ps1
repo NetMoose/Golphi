@@ -7,9 +7,9 @@ param(
     [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
-$scriptDirectory = Split-Path -LiteralPath $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 if (!$PSBoundParameters.ContainsKey('OutputDirectory')) {
-    $OutputDirectory = Join-Path $scriptDirectory '../artifacts/win01-font-evidence'
+    $OutputDirectory = Join-Path $root 'artifacts/win01-font-evidence'
 }
 if (![Environment]::Is64BitProcess) { throw 'Нужен 64-битный PowerShell.' }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
@@ -64,7 +64,11 @@ try {
     if ($CaptureName -eq 'hello-after') {
         Write-Host 'Оставьте исходный текст «Мир» для сравнения с baseline на том же масштабе.'
     } else {
-        Write-Host 'Перед снимком выполните ручные проверки примера из docs/windows-font-verification.md.'
+        $instructions = Join-Path $root 'docs/archive/windows/windows-font-verification.md'
+        if (!(Test-Path -LiteralPath $instructions -PathType Leaf)) {
+            $instructions = Join-Path $root 'docs/windows-font-verification.md'
+        }
+        Write-Host "Перед снимком выполните ручные проверки примера из '$instructions'."
     }
     Write-Host 'Уберите перекрывающие окна с формы перед снимком.'
     Read-Host 'Нажмите Enter для снимка текущего оформления' | Out-Null

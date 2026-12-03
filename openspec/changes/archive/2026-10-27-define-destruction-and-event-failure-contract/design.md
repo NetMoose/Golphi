@@ -2,7 +2,7 @@
 
 ## Context
 
-Действуют component-lifecycle (5 требований) и component-events (4 требования), оформленные предыдущим изменением E0. Документация в docs/design.md и docs/contracts/ пока оставляет новые решения открытыми. Runtime ещё не реализован. См. proposal.md — Why.
+Действуют component-lifecycle (5 требований) и component-events (4 требования), оформленные предыдущим изменением E0. Документация в docs/archive/project/design.md и docs/archive/contracts/ пока оставляет новые решения открытыми. Runtime ещё не реализован. См. proposal.md — Why.
 
 Это следующий документальный этап E0. Дельты задают целевое поведение для последующей реализации, а задачи применения ограничены согласованием документации и проверяемых трассировок.
 
@@ -66,9 +66,9 @@ Golphi перехватывает панику на границе прикла�
 
 ## Migration Plan
 
-1. При apply использовать feature-ветку от develop в текущем checkout без worktree. Разделить независимые файлы между агентами Subagent Driven Development; общий docs/design.md и Git изменяет один координатор/назначенный агент. Проверка, commit/push после этапов, итоговый PR по docs/development.md.
-2. Обновить docs/contracts/component-lifecycle.md и component-events.md, добавить docs/contracts/application-failure.md с трассировками всех сценариев. Примеры — документальные, без реализации.
-3. Обновить docs/design.md, реестр принятых решений и открытых вопросов; Q-05/Q-06 остаются частично открытыми. Исторический архив не менять. Подготовить пролог основной component-events по правилу выше; нормативные дельты синхронизируются отдельным workflow.
+1. При apply использовать feature-ветку от develop в текущем checkout без worktree. Разделить независимые файлы между агентами Subagent Driven Development; общий docs/archive/project/design.md и Git изменяет один координатор/назначенный агент. Проверка, commit/push после этапов, итоговый PR по docs/archive/project/development.md.
+2. Обновить docs/archive/contracts/component-lifecycle.md и component-events.md, добавить docs/archive/contracts/application-failure.md с трассировками всех сценариев. Примеры — документальные, без реализации.
+3. Обновить docs/archive/project/design.md, реестр принятых решений и открытых вопросов; Q-05/Q-06 остаются частично открытыми. Исторический архив не менять. Подготовить пролог основной component-events по правилу выше; нормативные дельты синхронизируются отдельным workflow.
 4. Провести review, проверить полные MODIFIED-блоки, ссылки и OpenSpec; сохранить отчёт проверки. Откат документационного изменения — обратное изменение ветки, миграции данных нет.
 
 ## Open Questions

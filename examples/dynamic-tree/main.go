@@ -33,7 +33,7 @@ func main() {
 		b.SetOnClick(click)
 		must(b.SetParent(form))
 	}
-	status := label(form, form, "Готово. Поддерево слева; подробная проверка — docs/dynamic-tree-example.md.", 16, 568, 968, 30)
+	status := label(form, form, "Готово. Поддерево слева; подробная проверка — docs/archive/dynamic-tree/dynamic-tree-example.md.", 16, 568, 968, 30)
 	events := label(form, form, "OnChange поддерева: 0", 16, 604, 968, 30)
 	report := func(err error, success string) bool {
 		if err != nil {
