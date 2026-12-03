@@ -1,0 +1,51 @@
+**English** | [Русский](../../ru/reference/components.md)
+
+# Components and API
+
+The [ui](../../../ui) package exposes an experimental Go API for one main form. The [quick start](../guides/quick-start.md) shows how to run examples, and the [form designer guide](../guides/form-designer.md) shows how to bind handlers to a saved form.
+
+| Components | Linux/amd64, GTK4 | Windows/amd64, Win32 |
+| --- | --- | --- |
+| `Form`, `Panel`, `Label`, `Edit`, `Button` | Yes | Yes |
+| `CheckBox`, `ComboBox`, `ListBox`, `Memo` | Yes | — |
+| `OpenDialog`, `SaveDialog`, and `Form` file chooser methods | Yes, GTK ≥ 4.10 | — |
+
+The [runtime specification](../../../openspec/specs/native-ui-runtime/spec.md) defines the verified platform and runtime matrix. The [Windows guide](../guides/windows.md) covers the Win32 manifest.
+
+## Ownership, tree, and geometry
+
+`ui.NewForm()` creates the root form. Visual control constructors such as `ui.NewEdit(owner)` take a live `ui.Component` owner and create a detached control. `Owner()` identifies the owner and `Parent()` identifies the visual container. The owner is fixed, and `SetParent(parent) error` attaches a control to a `Form` or `Panel`. Nested panels clip their contents at their bounds. `SetParent(nil)` detaches the subtree and preserves logical state. A recoverable error leaves the original tree intact. A failure to restore it initiates shutdown.
+
+`Destroy()` immediately marks the component and the cascade through both relationships as destroyed. Repeated `Destroy()` calls are safe, and `Destroyed()` reports the status. Other operations on a destroyed component panic. Releasing native resources can wait until the callback exits.
+
+Before startup, use `Form.SetTitle` to set the title, `Form.SetClientSize` to set the client area, and `SetBounds` for fixed control coordinates and minimum sizes. These use integer logical units, with nonnegative coordinates and positive sizes. The native theme can enlarge a control to meet its minimum size. While running, you can prepare geometry for a detached subtree on the UI thread. A direct move between attached containers preserves focus, and a retained `Edit` peer preserves the caret and selection. Detaching preserves text, and reattaching leaves focus where it is.
+
+The [lifecycle specification](../../../openspec/specs/component-lifecycle/spec.md) covers graph validation and recovery in detail.
+
+## Properties and events
+
+`Button.SetOnClick(func())` and `SetOnChange(func())` each set one replaceable handler. Passing `nil` disables the event. `Edit` and `Memo` use `Text()` and `SetText(string)`. Preparing a subtree and creating its native controls are silent. On an effective text change, the handler sees the new text. Further text changes from the current `OnChange` are coalesced and delivered later without recursion. Disabling the handler, detachment, destruction, and shutdown cancel pending text notifications. A direct move between attached containers preserves them.
+
+Read the state of a `CheckBox` with `Checked()` and the selection of a `ComboBox` or `ListBox` with `SelectedIndex()`. `-1` means no selection. Indices start at zero and labels can repeat. `SetItems` replaces the items and clears the selection, and `SetSelectedIndex` returns an error for an invalid index. Use `SetChecked`, `SetItems`, and `SetSelectedIndex` before startup or while detached. On these three controls, `SetOnChange` reports a user change to the value.
+
+See the [events](../../../openspec/specs/component-events/spec.md) and [extended controls](../../../openspec/specs/basic-form-controls/spec.md) specifications for the exact rules.
+
+## Startup, Post, and errors
+
+Importing `ui` locks the startup thread. Build the tree and call `form.Run()` from `main` or a synchronous helper on the same thread. There is one attempt per process once the `Run` preconditions pass, even if initialization fails. While running, update the UI on the UI thread.
+
+`ui.Post(func()) error` accepts a non-nil function from any goroutine from the time the window is ready until shutdown starts. A `nil` result confirms queue admission, and the task can still be canceled before it starts. Functions run sequentially on the UI thread. Sequential admissions preserve FIFO, including a nested submission that joins the queue. Destroying a captured component leaves the task queued, so check `Destroyed()` before using the component.
+
+Closing the main window or shutting down after a failure closes the queue and cancels work that has yet to start. The current call can finish. On normal exit, `Run` returns `nil` if cleanup succeeds. After startup failure or a panic in an application callback or Post function, `Run` returns the original cause and the collected cleanup diagnostics. Failure of one cleanup operation still allows independent operations to be attempted. The public diagnostic error format remains open.
+
+See the [runtime](../../../openspec/specs/native-ui-runtime/spec.md), [Post](../../../openspec/specs/post-dispatch/spec.md), and [application failure](../../../openspec/specs/application-failure/spec.md) contracts.
+
+## File dialogs
+
+`Form.OpenFileDialog(options, done)` selects one existing local file. `Form.SaveFileDialog(options, done)` selects a destination with native overwrite confirmation. The application writes the file. `FileDialogOptions` sets the title, an optional absolute `InitialPath`, and filename `Patterns` under `FilterName`. GTK4 uses the directory from the initial path and uses its filename for saving.
+
+`ui.NewOpenDialog(form)` and `ui.NewSaveDialog(form)` create nonvisual components owned by the `Form`. Use `SetOptions(options)` and `Show(done)`. Form documents can also create these components. Their visual parent must be empty and their bounds must be zero.
+
+Open the dialog on the UI thread while the form is running. GTK4 allows one active request at a time. A startup error is returned immediately, including `ui.ErrFileDialogUnsupported` when the backend has no chooser. After a successful start, `done(path, err)` runs on the UI thread with a path, an error, or `("", nil)` on cancellation. Application shutdown or destruction of the relevant form or component suppresses the call to `done`.
+
+See the [file dialog contract](../../../openspec/specs/native-file-dialogs/spec.md), [form documents](../../../openspec/specs/form-documents/spec.md), and the [designer walkthrough](../guides/form-designer.md).

@@ -1,0 +1,232 @@
+// Package forms reads and writes descriptions of Golphi forms. A document
+// describes initial values, while application code supplies event handlers.
+package forms
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"strings"
+	"unicode/utf8"
+)
+
+// CurrentVersion is the document version supported by this package.
+const CurrentVersion = 1
+
+// Document describes one form. The order of Controls is preserved when a
+// document is saved and determines the order of siblings in the loaded form.
+type Document struct {
+	Version  int       `json:"version"`
+	Title    string    `json:"title"`
+	Width    int       `json:"width"`
+	Height   int       `json:"height"`
+	Controls []Control `json:"controls"`
+}
+
+// Control describes one component. For visual controls, Parent names a Panel
+// by ID or is empty for the form. Bounds are relative to that parent in logical
+// units. Items and SelectedIndex apply to ComboBox and ListBox. A nil
+// SelectedIndex leaves the list unselected. A nil Checked means unchecked.
+// For file dialogs, Parent is empty, bounds are zero, Text is the title, and
+// Patterns optionally filters filenames.
+type Control struct {
+	ID            string   `json:"id"`
+	GoName        string   `json:"goName,omitempty"`
+	Kind          string   `json:"kind"`
+	Parent        string   `json:"parent,omitempty"`
+	Text          string   `json:"text,omitempty"`
+	X             int      `json:"x"`
+	Y             int      `json:"y"`
+	Width         int      `json:"width"`
+	Height        int      `json:"height"`
+	Checked       *bool    `json:"checked,omitempty"`
+	Items         []string `json:"items,omitempty"`
+	SelectedIndex *int     `json:"selectedIndex,omitempty"`
+	Patterns      []string `json:"patterns,omitempty"`
+}
+
+// Read decodes and validates a single JSON form document.
+func Read(r io.Reader) (*Document, error) {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	var doc Document
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("read form: %w", err)
+	}
+	if err := dec.Decode(new(json.RawMessage)); err == nil {
+		return nil, errors.New("read form: expected a single JSON document")
+	} else if err != io.EOF {
+		return nil, fmt.Errorf("read form: %w", err)
+	}
+	if err := doc.Validate(); err != nil {
+		return nil, err
+	}
+	return &doc, nil
+}
+
+// Write validates the document before writing JSON to w.
+func (d *Document) Write(w io.Writer) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(d); err != nil {
+		return fmt.Errorf("write form: %w", err)
+	}
+	return nil
+}
+
+// Validate checks the document without creating Golphi components.
+func (d *Document) Validate() error {
+	if d == nil {
+		return errors.New("form document is nil")
+	}
+	if d.Version != CurrentVersion {
+		return fmt.Errorf("version: unsupported form version %d (want %d)", d.Version, CurrentVersion)
+	}
+	if err := checkText(d.Title); err != nil {
+		return fmt.Errorf("title: %w", err)
+	}
+	if err := checkSize(d.Width, d.Height); err != nil {
+		return err
+	}
+
+	ids := make(map[string]int, len(d.Controls))
+	for i, c := range d.Controls {
+		if strings.TrimSpace(c.ID) == "" {
+			return fmt.Errorf("controls[%d].id: expected a nonempty ID", i)
+		}
+		if err := checkText(c.ID); err != nil {
+			return fmt.Errorf("controls[%d].id: %w", i, err)
+		}
+		if previous, ok := ids[c.ID]; ok {
+			return fmt.Errorf("controls[%d].id: duplicate %q (already used by controls[%d])", i, c.ID, previous)
+		}
+		ids[c.ID] = i
+		if err := c.validate(); err != nil {
+			return fmt.Errorf("controls[%d].%w", i, err)
+		}
+	}
+	if err := d.validateGoNames(false); err != nil {
+		return err
+	}
+	return d.validateParents(ids)
+}
+
+func (c Control) validate() error {
+	def := findKind(c.Kind)
+	if def == nil {
+		return fmt.Errorf("kind: unsupported control type %q", c.Kind)
+	}
+	if (def.container || def.choice) && c.Text != "" {
+		return fmt.Errorf("text: %s has no text property", c.Kind)
+	}
+	if err := checkText(c.Text); err != nil {
+		return fmt.Errorf("text: %w", err)
+	}
+	if c.Checked != nil && c.Kind != "CheckBox" {
+		return fmt.Errorf("checked: %s has no checked property", c.Kind)
+	}
+	if !def.choice && (c.Items != nil || c.SelectedIndex != nil) {
+		return fmt.Errorf("items or selectedIndex: %s has no list properties", c.Kind)
+	}
+	for i, item := range c.Items {
+		if err := checkText(item); err != nil {
+			return fmt.Errorf("items[%d]: %w", i, err)
+		}
+	}
+	if c.SelectedIndex != nil && (*c.SelectedIndex < 0 || *c.SelectedIndex >= len(c.Items)) {
+		return fmt.Errorf("selectedIndex: %d is out of range for %d items", *c.SelectedIndex, len(c.Items))
+	}
+	if def.newDialog != nil {
+		if c.Parent != "" {
+			return fmt.Errorf("parent: %s has no visual parent", c.Kind)
+		}
+		for _, bound := range []struct {
+			name  string
+			value int
+		}{{"x", c.X}, {"y", c.Y}, {"width", c.Width}, {"height", c.Height}} {
+			if bound.value != 0 {
+				return fmt.Errorf("%s: must be zero for %s", bound.name, c.Kind)
+			}
+		}
+		for i, pattern := range c.Patterns {
+			if err := checkText(pattern); err != nil {
+				return fmt.Errorf("patterns[%d]: %w", i, err)
+			}
+		}
+		return nil
+	}
+	if c.Patterns != nil {
+		return fmt.Errorf("patterns: %s has no filename patterns", c.Kind)
+	}
+	if c.X < 0 || c.X > math.MaxInt32 {
+		return errors.New("x: must be a nonnegative signed 32-bit integer")
+	}
+	if c.Y < 0 || c.Y > math.MaxInt32 {
+		return errors.New("y: must be a nonnegative signed 32-bit integer")
+	}
+	return checkSize(c.Width, c.Height)
+}
+
+func checkSize(width, height int) error {
+	if width <= 0 || width > math.MaxInt32 {
+		return errors.New("width: must be a positive signed 32-bit integer")
+	}
+	if height <= 0 || height > math.MaxInt32 {
+		return errors.New("height: must be a positive signed 32-bit integer")
+	}
+	return nil
+}
+
+func checkText(s string) error {
+	if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+		return errors.New("must be valid UTF-8 without NUL")
+	}
+	return nil
+}
+
+func (d *Document) validateParents(ids map[string]int) error {
+	const form = -1
+	parents := make([]int, len(d.Controls))
+	for i, c := range d.Controls {
+		if c.Parent == "" {
+			parents[i] = form
+			continue
+		}
+		parent, ok := ids[c.Parent]
+		if !ok {
+			return fmt.Errorf("controls[%d].parent: no control with ID %q", i, c.Parent)
+		}
+		if !findKind(d.Controls[parent].Kind).container {
+			return fmt.Errorf("controls[%d].parent: %q is not a Panel", i, c.Parent)
+		}
+		parents[i] = parent
+	}
+
+	// Mark paths that reach the form or a previously verified path. A repeated
+	// node on the current path means these controls cannot reach the form.
+	const (
+		unvisited = iota
+		visiting
+		verified
+	)
+	state := make([]int, len(parents))
+	for i := range parents {
+		current := i
+		for current != form && state[current] == unvisited {
+			state[current] = visiting
+			current = parents[current]
+		}
+		if current != form && state[current] == visiting {
+			return fmt.Errorf("controls[%d].parent: cycle involving %q", current, d.Controls[current].ID)
+		}
+		for current = i; current != form && state[current] == visiting; current = parents[current] {
+			state[current] = verified
+		}
+	}
+	return nil
+}

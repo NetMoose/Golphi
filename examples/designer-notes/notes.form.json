@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "Golphi — параметры заметки",
+  "width": 660,
+  "height": 390,
+  "controls": [
+    {"id": "categoryLabel", "kind": "Label", "text": "Категория", "x": 20, "y": 17, "width": 170, "height": 29},
+    {"id": "category", "kind": "ComboBox", "items": ["Личное", "Работа", "Идея"], "selectedIndex": 0, "x": 20, "y": 53, "width": 185, "height": 34},
+    {"id": "priorityLabel", "kind": "Label", "text": "Приоритет", "x": 20, "y": 104, "width": 170, "height": 29},
+    {"id": "priority", "kind": "ListBox", "items": ["Обычный", "Срочный", "Когда будет время"], "x": 20, "y": 137, "width": 185, "height": 126},
+    {"id": "bodyLabel", "kind": "Label", "text": "Текст заметки", "x": 226, "y": 17, "width": 414, "height": 29},
+    {"id": "body", "kind": "Memo", "text": "Первая строка\nВторая строка", "x": 226, "y": 54, "width": 414, "height": 209},
+    {"id": "includeText", "kind": "CheckBox", "text": "Показывать число строк", "checked": true, "x": 20, "y": 281, "width": 260, "height": 35},
+    {"id": "summary", "kind": "Label", "x": 20, "y": 331, "width": 620, "height": 31}
+  ]
+}
