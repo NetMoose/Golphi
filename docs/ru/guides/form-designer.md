@@ -4,12 +4,23 @@
 
 Редактор запускается на Linux/amd64 в графическом сеансе X11. Для файловых диалогов нужен GTK 4.10 или новее. Используйте версию Go из [go.mod](../../../go.mod). Редактор содержит палитру контролов, схематическое полотно и инспектор свойств. Оформление и поведение нативных контролов можно увидеть в запущенном приложении.
 
-## Открыть готовую форму
+## Установить редактор
 
-Из корня Golphi запустите редактор с [формой Hello](../../../examples/designer-hello/hello.form.json). Ту же форму можно выбрать через «Открыть». Перетащите контрол мышью или измените его размер за правый нижний угол рамки. Нажмите «Сохранить как…» и сохраните копию как `my.form.json` в корне Golphi.
+Установите опубликованную версию из любого каталога:
 
 ```sh
-CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-hello/hello.form.json
+CGO_ENABLED=0 go install github.com/NetMoose/Golphi/cmd/golphi-designer@latest
+golphi-designer
+```
+
+Если оболочка не находит `golphi-designer`, добавьте каталог бинарников Go в `PATH`. Это `GOBIN`, если он задан, либо каталог `bin` в первом пути `GOPATH`. Чтобы установить фиксированную версию, укажите `@v0.0.1-alpha` вместо `@latest`.
+
+## Открыть готовую форму
+
+В примерах ниже используются файлы из локальной копии репозитория Golphi. Из её корня откройте [форму Hello](../../../examples/designer-hello/hello.form.json) установленным редактором. Ту же форму можно выбрать через «Открыть». Перетащите контрол мышью или измените его размер за правый нижний угол рамки. Нажмите «Сохранить как…» и сохраните копию как `my.form.json` в корне Golphi.
+
+```sh
+golphi-designer examples/designer-hello/hello.form.json
 ```
 
 Запустите [пример Hello с формой из редактора](../../../examples/designer-hello/main.go) из того же каталога:
@@ -23,17 +34,17 @@ CGO_ENABLED=0 go run ./examples/designer-hello -form my.form.json
 [Пример с настройками заметки](../../../examples/designer-notes/main.go) показывает ComboBox, ListBox, Memo и CheckBox. Пункты списков задаются по одному на строку, индексы начинаются с нуля, пустое поле начального индекса оставляет список без выбора.
 
 ```sh
-CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-notes/notes.form.json
+golphi-designer examples/designer-notes/notes.form.json
 CGO_ENABLED=0 go run ./examples/designer-notes
 ```
 
 ## Создать приложение в отдельном Go-модуле
 
 1. Создайте новый каталог `$HOME/golphi-first-app` и подключите Golphi, выполнив шаги из [быстрого старта](quick-start.md#подключить-golphi-в-отдельном-модуле).
-2. Из корня checkout Golphi запустите редактор с пустой формой:
+2. Из каталога нового модуля запустите установленный редактор с пустой формой:
 
    ```sh
-   CGO_ENABLED=0 go run ./cmd/golphi-designer
+   golphi-designer
    ```
 
 3. По очереди добавьте Edit, Button и Label из раздела «Палитра». Перемещайте каждый контрол с начальной позиции перед добавлением следующего и оставьте в метке место для приветствия. Выберите каждый контрол, задайте в поле «Имя в Go» соответственно `Name`, `Greet` и `Result` и нажмите «Применить свойства». Для Button можно задать надпись `Greet` в поле «Текст».

@@ -34,24 +34,22 @@ CGO_ENABLED=0 go build -o /tmp/golphi-dynamic-tree ./examples/dynamic-tree
 
 ## Подключить Golphi в отдельном модуле
 
-В новом каталоге инициализируйте свой модуль и явно выберите ветку Golphi:
+В новом каталоге инициализируйте свой модуль и подключите последнюю опубликованную версию Golphi:
 
 ```sh
 mkdir -p "$HOME/golphi-first-app"
 cd "$HOME/golphi-first-app"
 go mod init example.com/golphi-first-app
-CGO_ENABLED=0 go get github.com/NetMoose/Golphi@develop
+CGO_ENABLED=0 go get github.com/NetMoose/Golphi@latest
 go list -m github.com/NetMoose/Golphi
 ```
 
-У Golphi пока нет тегов выпусков. Указание `@develop` выбирает нужную ветку даже при том, что ветка по умолчанию в репозитории — `master`. Go записывает в `go.mod` псевдоверсию конкретного коммита, которую используют последующие сборки. Чтобы обновить зависимость, повторите `go get github.com/NetMoose/Golphi@develop` и проверьте новую версию. Если прокси вернул прежнюю версию ветки, укажите хеш нужного коммита. Ниже проверенный коммит с поддержкой Go-каркаса редактора:
+Go записывает выбранную версию в `go.mod`. Для обновления повторите ту же команду, а для фиксированной версии укажите тег:
 
 ```sh
-CGO_ENABLED=0 go get github.com/NetMoose/Golphi@a23af3cb7d47
+CGO_ENABLED=0 go get github.com/NetMoose/Golphi@v0.0.1-alpha
 go list -m github.com/NetMoose/Golphi
 ```
-
-Для этого коммита ожидается `v0.0.0-20261203152447-a23af3cb7d47`.
 
 Чтобы запустить код Hello из отдельного модуля, скопируйте [main.go примера](../../../examples/hello/main.go) в каталог с вашим `go.mod` и выполните:
 

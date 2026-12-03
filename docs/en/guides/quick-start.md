@@ -34,24 +34,22 @@ On Windows/amd64, you need a graphical session. The examples use system DLLs. Se
 
 ## Add Golphi to a separate module
 
-Initialize your module in a new directory and explicitly select the Golphi branch:
+Initialize your module in a new directory and add the latest published version of Golphi:
 
 ```sh
 mkdir -p "$HOME/golphi-first-app"
 cd "$HOME/golphi-first-app"
 go mod init example.com/golphi-first-app
-CGO_ENABLED=0 go get github.com/NetMoose/Golphi@develop
+CGO_ENABLED=0 go get github.com/NetMoose/Golphi@latest
 go list -m github.com/NetMoose/Golphi
 ```
 
-Golphi has no release tags yet. Requesting `@develop` selects that branch even though the repository defaults to `master`. Go records a pseudo-version for the selected commit in `go.mod`, and subsequent builds use it. To update the dependency, rerun `go get github.com/NetMoose/Golphi@develop` and check the new version. If the proxy returns an older version of the branch, use the desired commit hash. The following verified commit supports generating a Go scaffold in the designer:
+Go records the selected version in `go.mod`. Run the same command again to update the dependency, or specify the release tag for a fixed version:
 
 ```sh
-CGO_ENABLED=0 go get github.com/NetMoose/Golphi@a23af3cb7d47
+CGO_ENABLED=0 go get github.com/NetMoose/Golphi@v0.0.1-alpha
 go list -m github.com/NetMoose/Golphi
 ```
-
-The expected version for this commit is `v0.0.0-20261203152447-a23af3cb7d47`.
 
 To run the Hello code from a separate module, copy the [example's main.go](../../../examples/hello/main.go) into the directory containing your `go.mod` and run:
 
