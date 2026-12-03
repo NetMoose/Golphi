@@ -48,4 +48,4 @@ See the [runtime](../../../openspec/specs/native-ui-runtime/spec.md), [Post](../
 
 Open the dialog on the UI thread while the form is running. GTK4 allows one active request at a time. A startup error is returned immediately, including `ui.ErrFileDialogUnsupported` when the backend has no chooser. After a successful start, `done(path, err)` runs on the UI thread with a path, an error, or `("", nil)` on cancellation. Application shutdown or destruction of the relevant form or component suppresses the call to `done`.
 
-See the [file dialog contract](../../../openspec/changes/generate-go-form-scaffold/specs/native-file-dialogs/spec.md), [form documents](../../../openspec/specs/form-documents/spec.md), and the [designer walkthrough](../guides/form-designer.md).
+See the [file dialog contract](../../../openspec/specs/native-file-dialogs/spec.md), [form documents](../../../openspec/specs/form-documents/spec.md), and the [designer walkthrough](../guides/form-designer.md).
