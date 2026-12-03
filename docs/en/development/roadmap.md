@@ -8,7 +8,7 @@ After verifying this workflow, the original design leaves expansion to Windows a
 
 ## DOC-01
 
-- [ ] Bilingual documentation. Agreed on November 2, 2026 as work separate from the dynamic tree implementation.
+- [x] Bilingual documentation. Both editions, navigation, commands, and the migration of historical material were checked. Agreed on November 2, 2026 as work separate from the dynamic tree implementation.
 
 English and Russian use paired pages, switchers in both directions, and shared links to code, OpenSpec, and historical evidence. Each PR updates both language versions together. Completion includes checking navigation, anchors, commands, and preservation of historical statuses. [Development workflow](workflow.md)
 
