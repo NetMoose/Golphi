@@ -3,9 +3,10 @@ package ui
 import "github.com/NetMoose/Golphi/internal/backend"
 
 // SetClientSize задаёт размер клиентской области без оконных декораций.
-// Размеры — положительные целые logical units; настройка разрешена до Run.
+// Размеры — положительные целые logical units; настройка разрешена до первого показа формы.
 func (f *Form) SetClientSize(width, height int) {
 	f.guardAlive()
+	guardPreparationThread()
 	f.guardGeometryPreparation()
 	if width <= 0 || height <= 0 {
 		panic("ui: client size must be positive")
@@ -16,7 +17,7 @@ func (f *Form) SetClientSize(width, height int) {
 // SetBounds задаёт фиксированное положение относительно внутренней области
 // Parent и минимальный размер в целых logical units. Native-тема может увеличить
 // размер. Координаты неотрицательны, минимальные размеры положительны.
-// До Run доступен для всех контролов; после начала Run — только для живого
+// До первого показа формы доступен для всех контролов; затем — только для живого
 // отсоединённого поддерева (вся цепочка Parent не достигает Form), независимо
 // от прежнего native-создания. Во время Run требуется UI-поток.
 // Автоматического размещения и коррекции пересечений нет.

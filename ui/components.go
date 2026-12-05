@@ -27,7 +27,11 @@ type Container interface {
 	containerRole()
 }
 
-type Form struct{ component }
+type Form struct {
+	component
+	onCloseQuery  func() bool
+	queryingClose bool
+}
 
 // Panel is a logical visual container without text or caption properties.
 // Native rendering depends on backend support.
@@ -78,9 +82,6 @@ func (c *component) componentIdentity() *component { return c }
 // NewForm создаёт логическую форму без native-ресурсов.
 func NewForm() *Form {
 	guardPreparationThread()
-	if runActive.Load() {
-		panic("ui: creation during Run is unsupported")
-	}
 	f := &Form{}
 	nextComponentOrder++
 	f.order = nextComponentOrder
@@ -207,8 +208,9 @@ func (c *visual) SetParent(parent Container) error {
 	if c.parent == parent {
 		return nil
 	}
-	if runActive.Load() && (c.attached() || (parent != nil && parent.componentIdentity().attached())) {
-		if r, ok := c.ownerRoot().runtime.(*application); ok {
+	if root := c.ownerRoot(); runActive.Load() && root.started &&
+		(c.attached() || (parent != nil && parent.componentIdentity().attached())) {
+		if r, ok := root.runtime.(*application); ok {
 			return r.setParent(&c.component, parent)
 		}
 		return errors.New("ui: form runtime is unavailable")

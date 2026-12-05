@@ -17,7 +17,17 @@ var runActive atomic.Bool
 // Run запускает единственный native UI на startup-потоке. Уничтоженная форма
 // вызывает panic прежде любых проверок. Отклонённый вызов живой формы возвращает
 // error без расхода допуска; прошедшая проверки попытка расходуется навсегда.
-func (f *Form) Run() (err error) {
+func (f *Form) Run() error {
+	return (&Application{main: f}).Run()
+}
+
+// Run starts the native UI on the startup thread. A validated attempt is shared
+// with Form.Run and can be made once per process.
+func (a *Application) Run() (err error) {
+	f := a.main
+	if f == nil {
+		return errors.New("ui: Run requires a main form")
+	}
 	f.guardAlive()
 	if !uithread.IsUI() {
 		return errors.New("ui: Run requires the startup UI thread")
@@ -27,32 +37,21 @@ func (f *Form) Run() (err error) {
 	}
 	runActive.Store(true)
 	defer runActive.Store(false)
-	r := &application{form: f, peers: make(map[*component]backend.Peer), components: make(map[backend.Peer]*component), bindingGenerations: make(map[backend.Peer]uint64)}
-	r.participants = append(r.participants, &f.component)
-	// Include detached owned controls for latching and event cancellation, but
-	// create peers only for the visual children of this single main window.
-	seen := map[*component]bool{&f.component: true}
-	var collect func(*component)
-	collect = func(parent *component) {
-		for _, edges := range []map[*component]struct{}{parent.owned, parent.children} {
-			for c := range edges {
-				if !seen[c] {
-					seen[c] = true
-					r.participants = append(r.participants, c)
-					collect(c)
-				}
-			}
-		}
+	r := &application{
+		form: f, peers: make(map[*component]backend.Peer),
+		components: make(map[backend.Peer]*component), bindingGenerations: make(map[backend.Peer]uint64),
 	}
-	collect(&f.component)
-	sort.Slice(r.participants, func(i, j int) bool { return r.participants[i].order < r.participants[j].order })
-	for _, c := range r.participants {
+	a.runtime = r
+	participants := formParticipants(f)
+	for _, c := range participants {
 		c.started = true
 	}
+	var attempt []preparedPeer
 	defer func() {
 		r.stop()
 		if r.driver != nil {
 			r.cleanupOp("quit", func() error { r.driver.Quit(); return nil })
+			r.destroyPrepared(attempt)
 			for i := len(r.created) - 1; i >= 0; i-- {
 				r.destroyPeer(r.created[i])
 			}
@@ -61,85 +60,19 @@ func (f *Form) Run() (err error) {
 		for _, c := range r.participants {
 			c.runtime = nil
 		}
+		a.runtime = nil
 		err = errors.Join(err, errors.Join(r.failures...))
 	}()
 	r.driver = newDriver()
 	r.queue = backend.NewQueue(r.driver.Wake)
-	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure}); err != nil {
+	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure}); err != nil || r.failed {
 		return err
 	}
-	if r.failed {
-		return nil
+	if err = r.prepareForm(f, participants, &attempt); err != nil || r.failed {
+		return err
 	}
-	ordered := []*component{&f.component}
-	var appendChildren func(*component)
-	appendChildren = func(parent *component) {
-		for _, c := range r.participants {
-			if c.parent != nil && c.parent.componentIdentity() == parent {
-				ordered = append(ordered, c)
-				appendChildren(c)
-			}
-		}
-	}
-	appendChildren(&f.component)
-	for _, c := range ordered {
-		bounds := c.bounds
-		if bounds.Width == 0 || bounds.Height == 0 {
-			if c.form != nil {
-				bounds.Width, bounds.Height = 400, 180
-			} else {
-				bounds.Width, bounds.Height = 120, 28
-			}
-		}
-		cfg := backend.Config{Kind: c.kind, Text: c.text, Bounds: bounds, Input: c.copySavedInput(), Control: c.controlState}
-		if c.parent != nil {
-			cfg.Parent = r.peers[c.parent.componentIdentity()]
-		}
-		p, e := r.driver.Create(cfg)
-		if e != nil {
-			return e
-		}
-		if p == 0 {
-			return errors.New("ui: backend returned zero peer")
-		}
-		r.peers[c] = p
-		r.components[p] = c
-		r.created = append(r.created, c)
-		if c.canvas != nil {
-			if err := r.attachDesignerSurface(c, p); err != nil {
-				return err
-			}
-		}
-		if r.failed {
-			return nil
-		}
-	}
-	// Native show/initial text readback may synchronously signal: stay silent.
-	for _, c := range r.created {
-		actual, e := r.driver.Text(r.peers[c])
-		if e != nil {
-			return e
-		}
-		c.text = actual
-		c.savedInput = nil
-		if r.failed {
-			return nil
-		}
-	}
-	for _, c := range r.created {
-		if e := r.driver.Show(r.peers[c]); e != nil {
-			return e
-		}
-		if r.failed {
-			return nil
-		}
-	}
-	for _, c := range r.participants {
-		c.runtime = r
-	}
-	if r.failed {
-		return nil
-	}
+	r.publishForm(participants, attempt)
+	attempt = nil
 	r.running = true
 	r.queue.Open()
 	postQueue.Store(r.queue)
@@ -148,6 +81,119 @@ func (f *Form) Run() (err error) {
 		r.failure(p)
 	}
 	return e
+}
+
+// formParticipants includes detached owned controls so stop and cascade
+// share the same logical membership as an attached tree.
+func formParticipants(f *Form) []*component {
+	var participants []*component
+	seen := make(map[*component]bool)
+	var collect func(*component)
+	collect = func(c *component) {
+		if seen[c] {
+			return
+		}
+		seen[c] = true
+		participants = append(participants, c)
+		for _, edges := range []map[*component]struct{}{c.owned, c.children} {
+			for child := range edges {
+				collect(child)
+			}
+		}
+	}
+	collect(&f.component)
+	sort.Slice(participants, func(i, j int) bool { return participants[i].order < participants[j].order })
+	return participants
+}
+
+type preparedPeer struct {
+	component *component
+	peer      backend.Peer
+	text      string
+}
+
+// prepareForm leaves bindings and logical properties untouched until every
+// presentation request succeeds. The caller owns all returned attempt peers.
+func (r *application) prepareForm(f *Form, participants []*component, attempt *[]preparedPeer) error {
+	children := make(map[*component][]*component)
+	for _, c := range participants {
+		if c.parent != nil {
+			p := c.parent.componentIdentity()
+			children[p] = append(children[p], c)
+		}
+	}
+	var create func(*component, backend.Peer) error
+	create = func(c *component, parent backend.Peer) error {
+		bounds := c.bounds
+		if bounds.Width == 0 || bounds.Height == 0 {
+			if c.form != nil {
+				bounds.Width, bounds.Height = 400, 180
+			} else {
+				bounds.Width, bounds.Height = 120, 28
+			}
+		}
+		cfg := backend.Config{Kind: c.kind, Parent: parent, Text: c.text, Bounds: bounds, Input: c.copySavedInput(), Control: c.controlState}
+		p, err := r.driver.Create(cfg)
+		if p != 0 {
+			*attempt = append(*attempt, preparedPeer{component: c, peer: p})
+		}
+		if err != nil || r.failed {
+			return err
+		}
+		if p == 0 {
+			return errors.New("ui: backend returned zero peer")
+		}
+		if c.canvas != nil {
+			if err := r.attachDesignerSurface(c, p); err != nil || r.failed {
+				return err
+			}
+		}
+		for _, child := range children[c] {
+			if err := create(child, p); err != nil || r.failed {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := create(&f.component, 0); err != nil || r.failed {
+		return err
+	}
+	for i := range *attempt {
+		node := &(*attempt)[i]
+		actual, err := r.driver.Text(node.peer)
+		if err != nil || r.failed {
+			return err
+		}
+		node.text = actual
+	}
+	for _, node := range *attempt {
+		if err := r.driver.Show(node.peer); err != nil || r.failed {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *application) publishForm(participants []*component, attempt []preparedPeer) {
+	for _, node := range attempt {
+		c := node.component
+		r.peers[c] = node.peer
+		r.components[node.peer] = c
+		r.created = append(r.created, c)
+		c.text = node.text
+		c.savedInput = nil
+	}
+	for _, c := range participants {
+		c.started = true
+		c.runtime = r
+	}
+	r.participants = append(r.participants, participants...)
+}
+
+func (r *application) destroyPrepared(attempt []preparedPeer) {
+	for i := len(attempt) - 1; i >= 0; i-- {
+		r.cleanupOp("destroy", func() error { return r.driver.Destroy(attempt[i].peer) })
+	}
 }
 
 type application struct {
@@ -227,17 +273,16 @@ func (r *application) event(e backend.Event) {
 	if !r.running || r.treeChanging {
 		return
 	}
-	if e.Kind == backend.CloseRequest {
-		r.stop()
-		r.driver.Quit()
-		return
-	}
 	c := r.components[e.Peer]
 	if c == nil || c.Destroyed() || r.bindingGenerations[e.Peer] != e.Generation {
 		return
 	}
 	if p := backend.Capture(func() {
 		switch e.Kind {
+		case backend.CloseRequest:
+			if c.form != nil {
+				_, _ = r.requestClose(c.form)
+			}
 		case backend.Click:
 			c.nativeClick()
 		case backend.Change:
@@ -258,6 +303,9 @@ func (r *application) dispatch() *backend.Panic {
 		r.failure(p)
 		r.driver.Quit()
 		return p
+	}
+	if !r.running {
+		return r.primary
 	}
 	if r.pendingDestruction {
 		r.pendingDestruction = false

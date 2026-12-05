@@ -53,7 +53,7 @@ const (
 )
 
 // Event contains Go-owned data. Change.Text is a snapshot copied before returning
-// from the native callback. CloseRequest asks the core to begin ordinary stop.
+// from the native callback. CloseRequest addresses the form that received it.
 type Event struct {
 	Kind          EventKind
 	Peer          Peer
@@ -92,6 +92,8 @@ type Driver interface {
 	// this hook also lets core retain detached state without native types.
 	SnapshotInput(Peer) (InputState, error)
 	Init(Callbacks) error
+	// A nonzero peer returned with an error still belongs to the caller
+	// and must be released with Destroy, then covered by Close on shutdown.
 	Create(Config) (Peer, error)
 	Destroy(Peer) error
 	SetText(Peer, string) error
@@ -109,4 +111,12 @@ type Driver interface {
 	// Close releases infrastructure after all peers have been attempted; no
 	// callbacks may reference the Go event sink once Close has returned.
 	Close() error
+}
+
+// WindowVisibility operates on an existing top-level form on the UI thread.
+// Activate shows a hidden form or raises a visible one without replacing it.
+// Hide preserves the native peer and does not request closure.
+type WindowVisibility interface {
+	Activate(Peer) error
+	Hide(Peer) error
 }

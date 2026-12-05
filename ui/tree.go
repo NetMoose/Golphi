@@ -115,14 +115,15 @@ func (r *application) setParent(root *component, parent Container) error {
 			}
 		}
 		// Destroy severed logical edges, but these peers still follow their
-		// old native parents. A retained parent keeps its pending descendants.
-		// A replaced/detached parent retires them in the backend's cascade.
+		// old native parents. A pending top-level form and the descendants of
+		// retained parents still need release. Replaced or detached parents
+		// retire their pending descendants in the backend's cascade.
 		// The old ledger visits a pending parent before its pending children.
 		for _, c := range r.created {
 			if !c.Destroyed() {
 				continue
 			}
-			if components[c.releaseParent] != nil {
+			if c.releaseParent == 0 || components[c.releaseParent] != nil {
 				created = append(created, c)
 				continue
 			}
