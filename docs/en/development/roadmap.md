@@ -25,13 +25,17 @@ Agreed on November 13, 2026 after a manual check of the dynamic example. The wor
 - [x] The permanent Go module path is [`github.com/NetMoose/Golphi`](../../../go.mod). This path is used to add the library, install the designer, and generate Go imports.
 - [x] Licensing is closed as a separate roadmap question. Golphi is distributed under the [MIT license](../../../LICENSE).
 
+## Q-02 — Golphi independence and native bridges
+
+- [x] Golphi defines the public Go API, the component model, event behavior, layout, and the form format.
+- [x] Backends call platform APIs directly by default. When needed, a specific backend can use a prebuilt native bridge as an internal implementation detail. Applications use Golphi's Go API and build with `CGO_ENABLED=0`.
+
 ## Open questions
 
 This register covers the full library. Decisions for the current UI, form documents, designer, and Windows appearance apply within the scope of their specifications. The [original decision register](../../archive/project/design.md#18-реестр-проектных-предложений) lists accepted decisions D-01–D-14 and proposed ADRs ADR-001–ADR-008.
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-02 | What independence requires and whether to allow a native bridge for the full library. Direct calls and purego are accepted for the MVP. |
 | Q-03 | Final Linux baseline, versions, and OS matrix. The MVP has a defined GTK4 backend and verified configuration. |
 | Q-04 | Bootstrap, readiness, and UI thread enforcement beyond the MVP, post-exit state, and subsequent Run calls. The final Post receiver, rejection types, result waiting, individual cancellation, owned tasks, queue capacity, overload, and fairness remain open. The MVP defines the startup thread, readiness after preparation, one Run attempt, and cancellation on shutdown. |
 | Q-05 | Constructor, materialization, and setter errors outside the accepted scope, public diagnostics types and API, stack representation, aggregation, ordering, and distinguishing recoverable and fatal causes. Dependent cleanup order, how to identify dependencies, retries, unreleased resources, hangs, timeouts, and interruption. Standalone Destroy and internal failures outside the accepted startup, shutdown, cleanup, and SetParent cases remain open. |
