@@ -20,13 +20,17 @@ Agreed on November 13, 2026 after a manual check of the dynamic example. The wor
 
 [WIN-01 results](../../archive/windows/win01-progress.md) · [Specification](../../../openspec/specs/windows-native-appearance/spec.md) · [Archived change](../../../openspec/changes/archive/2026-11-23-modernize-win32-appearance/proposal.md) · [PR #13 into develop](https://github.com/NetMoose/Golphi/pull/13)
 
+## Q-01 — Go module path and licensing
+
+- [x] The permanent Go module path is [`github.com/NetMoose/Golphi`](../../../go.mod). This path is used to add the library, install the designer, and generate Go imports.
+- [x] Licensing is closed as a separate roadmap question. Golphi is distributed under the [MIT license](../../../LICENSE).
+
 ## Open questions
 
 This register covers the full library. Decisions for the current UI, form documents, designer, and Windows appearance apply within the scope of their specifications. The [original decision register](../../archive/project/design.md#18-реестр-проектных-предложений) lists accepted decisions D-01–D-14 and proposed ADRs ADR-001–ADR-008.
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-01 | Final module path and dependency license compatibility before a public release. The name Golphi is settled, and the current [LICENSE](../../../LICENSE) is MIT. |
 | Q-02 | What independence requires and whether to allow a native bridge for the full library. Direct calls and purego are accepted for the MVP. |
 | Q-03 | Final Linux baseline, versions, and OS matrix. The MVP has a defined GTK4 backend and verified configuration. |
 | Q-04 | Bootstrap, readiness, and UI thread enforcement beyond the MVP, post-exit state, and subsequent Run calls. The final Post receiver, rejection types, result waiting, individual cancellation, owned tasks, queue capacity, overload, and fairness remain open. The MVP defines the startup thread, readiness after preparation, one Run attempt, and cancellation on shutdown. |
