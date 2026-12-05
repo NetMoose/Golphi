@@ -74,9 +74,11 @@ The original IDs are preserved. The [main specifications](../../../openspec/spec
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-07 | General Close, Hide, and exit policies, including cancelling a close request and the exit condition with multiple windows. Beyond the single-form tree: cycle checks, changing Owner, ownerless components, transfers between forms and applications, attachment to a container that has yet to be displayed, cascade order, and general native-object lifecycle and rollback rules. |
+| Q-07 | Public `Close` and `Hide` operations, cancellation of a close request, and the exit condition with multiple windows. |
 | Q-08 | Multiple windows, a public Application, general modality, and nested loops. |
 | Q-09 | Final layout API, resizing and geometry for attached controls, and runtime DPI changes. Preserving the caret and selection when recreating Edit, including direct moves and detach/reattach, a public API for these positions, and further SetText guarantees for attached fields. |
+
+Shutdown, destruction, and transfer rules for the single-form tree are accepted. Changing or omitting `Owner` and transferring components between forms or applications are deferred until the tree model expands. The archived register retains questions about cycle checks in the expanded model, attachment to a container that has yet to be displayed, cascade order, and general native-object lifecycle and rollback guarantees. [Dynamic tree scope](../../../openspec/changes/archive/2026-11-20-implement-dynamic-component-tree/design.md#open-questions) · [Original register](../../archive/project/design.md#17-открытые-вопросы)
 
 ### Form format, designer, and integration quality
 
