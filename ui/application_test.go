@@ -165,6 +165,8 @@ func modelessLifecycle() {
 		peer := main.runtime.(*application).peers[&settings.component]
 		buttonPeer := main.runtime.(*application).peers[&button.component]
 		require(d.visible[peer] && d.configs[int(buttonPeer)-1].Parent == peer)
+		require(d.configs[int(peer)-1].Bounds == (backend.Bounds{Width: 200, Height: 150}))
+		require(d.configs[int(buttonPeer)-1].Bounds == (backend.Bounds{X: 1, Y: 2, Width: 80, Height: 30}))
 
 		queries, posted := 0, 0
 		settings.SetOnCloseQuery(func() bool {
@@ -182,6 +184,8 @@ func modelessLifecycle() {
 		require(queries == 1 && d.visible[peer] && settings.Title() == "kept" && !settings.Destroyed())
 		require(edit.pending && d.dispatch() == nil && posted == 1 && changes == 2)
 		require(settings.Hide() == nil && !d.visible[peer] && queries == 1)
+		expectPanic(func() { settings.SetClientSize(250, 180) })
+		expectPanic(func() { button.SetBounds(2, 2, 80, 30) })
 		require(app.Show(settings) == nil && app.Show(settings) == nil)
 		require(d.visible[peer] && slices.Equal(d.activated, []backend.Peer{peer, peer}) && button.Text() == "prepared")
 		d.cb.Event(backend.Event{Kind: backend.Click, Peer: buttonPeer})
