@@ -92,6 +92,9 @@ type driver struct {
 
 // New constructs an inert driver. Init performs all dynamic loading.
 func New() backend.Driver { return &driver{} }
+
+var _ backend.WindowVisibility = (*driver)(nil)
+
 func validText(s string) error {
 	if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
 		return errors.New("GTK text must be valid UTF-8 without NUL")
@@ -386,6 +389,10 @@ func (d *driver) Destroy(id backend.Peer) error {
 	}
 	if d.callbackDepth > 0 {
 		d.invalidate(p)
+		if p.kind == backend.Form {
+			// A failed presentation may already have mapped the window.
+			d.api.visible(p.handle, 0)
+		}
 		d.retired = append(d.retired, id)
 		return nil
 	}
@@ -404,7 +411,9 @@ func (d *driver) Destroy(id backend.Peer) error {
 		}
 	}
 	if p.kind == backend.Form {
-		d.cancelFileDialog()
+		if d.fileRequest != nil && d.fileRequest.parent == id {
+			d.cancelFileDialog()
+		}
 		d.api.windowDestroy(p.handle)
 	} else if parent := d.peers[p.parent]; parent != nil {
 		d.api.remove(parent.fixed, p.handle)
@@ -476,6 +485,32 @@ func (d *driver) Show(id backend.Peer) error {
 		d.api.visible(p.handle, 1)
 	}
 	return nil
+}
+func (d *driver) Activate(id backend.Peer) error {
+	p, err := d.lookupWindow(id)
+	if err != nil {
+		return err
+	}
+	d.api.present(p.handle)
+	return nil
+}
+func (d *driver) Hide(id backend.Peer) error {
+	p, err := d.lookupWindow(id)
+	if err != nil {
+		return err
+	}
+	d.api.visible(p.handle, 0)
+	return nil
+}
+func (d *driver) lookupWindow(id backend.Peer) (*peer, error) {
+	p, err := d.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	if p.kind != backend.Form {
+		return nil, errors.New("GTK window operation requires a form")
+	}
+	return p, nil
 }
 func (d *driver) Wake() error {
 	d.mu.Lock()

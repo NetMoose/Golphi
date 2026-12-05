@@ -70,10 +70,12 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 			}
 			var err error
 			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: n.Text, Bounds: n.Bounds, Input: n.Input})
+			if id != 0 {
+				tx.created = append(tx.created, id)
+			}
 			if err != nil {
 				return backend.TreeResult{}, err
 			}
-			tx.created = append(tx.created, id)
 		}
 		ids[n.ID] = id
 		binding := backend.TreeBinding{ID: n.ID}
