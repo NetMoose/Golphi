@@ -104,7 +104,11 @@ func (f *Form) chooseFile(save bool, options FileDialogOptions, done func(string
 		return errFileDialogThread
 	}
 	r, ok := f.runtime.(*application)
-	if !ok || !r.eventsRunning() || r.form != f {
+	if !ok || !r.eventsRunning() {
+		return errors.New("ui: file dialog requires a running form")
+	}
+	p := r.formPeer(f)
+	if p == 0 {
 		return errors.New("ui: file dialog requires a running form")
 	}
 	if done == nil {
@@ -117,7 +121,7 @@ func (f *Form) chooseFile(save bool, options FileDialogOptions, done func(string
 	if !ok {
 		return ErrFileDialogUnsupported
 	}
-	return d.ChooseFile(r.peers[&f.component], save, backend.FileDialogOptions(options), func(path string, err error) {
+	return d.ChooseFile(p, save, backend.FileDialogOptions(options), func(path string, err error) {
 		if !f.Destroyed() && r.eventsRunning() {
 			done(path, err)
 		}

@@ -32,6 +32,21 @@ In [Hello](../../../examples/hello/main.go), enter a name and click **Поздо
 
 On Windows/amd64, you need a graphical session. The examples use system DLLs. See the [Windows guide](windows.md) for PowerShell commands and cross-compilation from Linux.
 
+### Try the modeless windows example
+
+Run [Modeless forms](../../../examples/modeless-forms/main.go) on Linux with `CGO_ENABLED=0 go run ./examples/modeless-forms`. On Windows/amd64, build it in PowerShell with these commands, then run the executable.
+
+```powershell
+$env:CGO_ENABLED = "0"
+go build -ldflags="-H windowsgui" -o golphi-modeless.exe ./examples/modeless-forms
+.\golphi-modeless.exe
+```
+
+1. Click **Open Settings**, edit the text, then click **Hide Settings**. **Open Settings** brings back the same text. Clicking **Open Settings** again while Settings is visible brings that window forward.
+2. Click **Toggle permission to close Settings**, then click its close button in the title bar. Settings stays open. Toggle permission again and close it. Opening Settings again creates a fresh form.
+3. Click **Hide both windows for 3 seconds**. The main window returns by way of `ui.Post`.
+4. Toggle **Toggle permission to exit** to deny exit, then click the main window's close button. The app stays running. Toggle permission again, leave Settings open or hidden, then close the main window. The application exits with both windows closed.
+
 ## Add Golphi to a separate module
 
 Initialize your module in a new directory and add the latest published version of Golphi:

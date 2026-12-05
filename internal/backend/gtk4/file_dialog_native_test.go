@@ -28,13 +28,19 @@ func TestNativeFileDialogLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	form, err := d.Create(backend.Config{Kind: backend.Form, Text: "File dialog lifecycle", Bounds: backend.Bounds{Width: 250, Height: 100}})
-	if err != nil {
-		t.Fatal(err)
+	createForm := func(title string) backend.Peer {
+		t.Helper()
+		form, err := d.Create(backend.Config{Kind: backend.Form, Text: title, Bounds: backend.Bounds{Width: 250, Height: 100}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Show(form); err != nil {
+			t.Fatal(err)
+		}
+		return form
 	}
-	if err := d.Show(form); err != nil {
-		t.Fatal(err)
-	}
+	form := createForm("File dialog lifecycle")
+	other := createForm("Other form")
 
 	var windows, chooserType func() uintptr
 	var count func(uintptr) uint32
@@ -104,6 +110,12 @@ func TestNativeFileDialogLifecycle(t *testing.T) {
 	if modal(chooser) == 0 || transient(chooser) != d.peers[form].handle {
 		t.Fatal("file dialog is not modal with the correct parent")
 	}
+	if err := d.Destroy(other); err != nil {
+		t.Fatal(err)
+	}
+	if d.fileRequest == nil || visible(chooser) == 0 || calls != 0 {
+		t.Fatal("destroying another form cancelled the file dialog")
+	}
 	const gtkResponseCancel = -6
 	respond(chooser, gtkResponseCancel)
 	wait(func() bool { return calls != 0 })
@@ -111,19 +123,38 @@ func TestNativeFileDialogLifecycle(t *testing.T) {
 		t.Fatalf("dismissal resulted in %d calls, path %q, error %v", calls, path, resultErr)
 	}
 
+	owner := createForm("Additional owner")
 	opts.InitialPath = filepath.Join(t.TempDir(), "new.form.json")
-	if err := d.ChooseFile(form, true, opts, complete); err != nil {
+	if err := d.ChooseFile(owner, true, opts, complete); err != nil {
 		t.Fatal(err)
 	}
 	var saveChooser uintptr
 	wait(func() bool { saveChooser = findChooser(); return saveChooser != 0 })
 	defer d.api.unref(saveChooser)
-	if saveChooser == chooser || modal(saveChooser) == 0 || transient(saveChooser) != d.peers[form].handle {
+	if saveChooser == chooser || modal(saveChooser) == 0 || transient(saveChooser) != d.peers[owner].handle {
 		t.Fatal("save dialog is not modal with the correct parent")
 	}
 	request := d.fileRequest
 	cancellable := ref(request.cancellable)
 	defer d.api.unref(cancellable)
+	if err := d.Destroy(owner); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool { return visible(saveChooser) == 0 })
+	_, tracked := fileDialogRequests.Load(request.token)
+	if cancelled(cancellable) == 0 || tracked || d.fileRequest != nil || calls != 1 || visible(d.peers[form].handle) == 0 {
+		t.Fatalf("closing the owner retained or completed the dialog: calls=%d, tracked=%v", calls, tracked)
+	}
+
+	if err := d.ChooseFile(form, true, opts, complete); err != nil {
+		t.Fatal(err)
+	}
+	var shutdownChooser uintptr
+	wait(func() bool { shutdownChooser = findChooser(); return shutdownChooser != 0 })
+	defer d.api.unref(shutdownChooser)
+	request = d.fileRequest
+	shutdownCancellable := ref(request.cancellable)
+	defer d.api.unref(shutdownCancellable)
 	context := d.api.contextRef(d.context)
 	defer d.api.contextUnref(context)
 
@@ -139,8 +170,8 @@ func TestNativeFileDialogLifecycle(t *testing.T) {
 			break
 		}
 	}
-	_, tracked := fileDialogRequests.Load(request.token)
-	if cancelled(cancellable) == 0 || visible(saveChooser) != 0 || tracked || d.fileRequest != nil || calls != 1 {
+	_, tracked = fileDialogRequests.Load(request.token)
+	if cancelled(shutdownCancellable) == 0 || visible(shutdownChooser) != 0 || tracked || d.fileRequest != nil || calls != 1 {
 		t.Fatalf("shutdown left a live dialog request or completed it: calls=%d, tracked=%v", calls, tracked)
 	}
 }

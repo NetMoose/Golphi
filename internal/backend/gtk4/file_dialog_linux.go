@@ -78,6 +78,7 @@ func (a *fileDialogAPI) load(lib uintptr) error {
 
 type fileDialogRequest struct {
 	driver      *driver
+	parent      backend.Peer
 	token       uintptr
 	cancellable uintptr
 	save        bool
@@ -166,7 +167,7 @@ func (d *driver) ChooseFile(parent backend.Peer, save bool, opts backend.FileDia
 		return errors.New("GTK file dialog cancellation setup failed")
 	}
 	fileDialogCallback.Do(func() { fileDialogCallback.address = purego.NewCallback(fileDialogFinished) })
-	r := &fileDialogRequest{driver: d, token: uintptr(sequence.Add(1)), cancellable: cancellable, save: save, done: done}
+	r := &fileDialogRequest{driver: d, parent: parent, token: uintptr(sequence.Add(1)), cancellable: cancellable, save: save, done: done}
 	d.fileRequest = r
 	fileDialogRequests.Store(r.token, r)
 	begin := a.open

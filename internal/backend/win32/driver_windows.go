@@ -20,6 +20,11 @@ const (
 	formStyle  = 0x00c80000 | 0x00080000 | 0x00020000 | 0x02000000
 	wsVisible  = 0x10000000
 	childStyle = 0x40000000 | wsVisible
+
+	swHide    = 0
+	swShow    = 5
+	swShowNA  = 8
+	swRestore = 9
 )
 
 type rect struct{ left, top, right, bottom int32 }
@@ -87,6 +92,7 @@ var registry struct {
 	owner *driver
 }
 var _ backend.Driver = (*driver)(nil)
+var _ backend.WindowVisibility = (*driver)(nil)
 
 // New only allocates Go state; Init performs all native loading.
 func New() backend.Driver {
@@ -118,7 +124,7 @@ func (d *driver) load() error {
 		name    string
 		symbols []string
 	}{
-		{"user32.dll", []string{"RegisterClassExW", "UnregisterClassW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "PeekMessageW", "MsgWaitForMultipleObjectsEx", "TranslateMessage", "DispatchMessageW", "ShowWindow", "SetWindowTextW", "GetWindowTextLengthW", "GetWindowTextW", "AdjustWindowRectExForDpi", "GetDpiForSystem", "SystemParametersInfoForDpi", "SetThreadDpiAwarenessContext", "LoadCursorW", "SetParent", "GetParent", "SetWindowPos", "GetFocus", "SetFocus", "SendMessageW", "GetCaretPos", "GetKeyState", "SetWindowLongPtrW", "CallWindowProcW", "IsWindow"}},
+		{"user32.dll", []string{"RegisterClassExW", "UnregisterClassW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "PeekMessageW", "MsgWaitForMultipleObjectsEx", "TranslateMessage", "DispatchMessageW", "ShowWindow", "IsIconic", "SetForegroundWindow", "SetWindowTextW", "GetWindowTextLengthW", "GetWindowTextW", "AdjustWindowRectExForDpi", "GetDpiForSystem", "SystemParametersInfoForDpi", "SetThreadDpiAwarenessContext", "LoadCursorW", "SetParent", "GetParent", "SetWindowPos", "GetFocus", "SetFocus", "SendMessageW", "GetCaretPos", "GetKeyState", "SetWindowLongPtrW", "CallWindowProcW", "IsWindow"}},
 		{"kernel32.dll", []string{"GetModuleHandleW", "SetLastError", "CreateEventW", "SetEvent", "ResetEvent", "CloseHandle", "WaitForSingleObject"}},
 		{"gdi32.dll", []string{"CreateFontIndirectW", "DeleteObject"}},
 	} {
@@ -195,7 +201,9 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) (result uintptr) {
 	failure := backend.Capture(func() {
 		if msg == wmClose {
 			if id, ok := d.byHWND[hwnd]; ok {
-				d.emit(backend.Event{Kind: backend.CloseRequest, Peer: id})
+				if p := d.peers[id]; p.kind == backend.Form {
+					d.emit(backend.Event{Kind: backend.CloseRequest, Peer: id, Generation: p.generation})
+				}
 				return
 			}
 		}
@@ -334,7 +342,7 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 		editTrampoline.Do(func() { editTrampoline.address = syscall.NewCallback(editProc) })
 		old, err := d.call("SetWindowLongPtrW", handle, ^uintptr(3), editTrampoline.address)
 		if err != nil {
-			return 0, errors.Join(err, d.Destroy(id))
+			return d.abortCreate(id, err)
 		}
 		p := d.peers[id]
 		p.oldProc = old
@@ -347,16 +355,22 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 		d.peers[id] = p
 		actual, err := d.Text(id)
 		if err != nil {
-			return 0, errors.Join(err, d.Destroy(id))
+			return d.abortCreate(id, err)
 		}
 		if actual != c.Text || (c.Input != nil && actual != c.Input.Text) {
-			return 0, errors.Join(errors.New("win32: effective text differs during Edit creation"), d.Destroy(id))
+			return d.abortCreate(id, errors.New("win32: effective text differs during Edit creation"))
 		}
 	}
 	if fontUser && !d.fenced {
 		d.api["ShowWindow"].Call(handle, 4) // SW_SHOWNOACTIVATE
 	}
 	return id, nil
+}
+func (d *driver) abortCreate(id backend.Peer, cause error) (backend.Peer, error) {
+	if err := d.Destroy(id); err != nil {
+		return id, errors.Join(cause, err)
+	}
+	return 0, cause
 }
 func (d *driver) get(id backend.Peer) (peer, error) {
 	p, ok := d.peers[id]
@@ -423,12 +437,48 @@ func (d *driver) Text(id backend.Peer) (string, error) {
 	}
 	return string(utf16.Decode(buf[:read])), nil
 }
+func (d *driver) formWindow(id backend.Peer) (uintptr, error) {
+	p, err := d.get(id)
+	if err != nil {
+		return 0, err
+	}
+	if p.kind != backend.Form {
+		return 0, errors.New("win32: peer is not a form")
+	}
+	if alive, _, _ := d.api["IsWindow"].Call(p.hwnd); alive == 0 {
+		return 0, errors.New("win32: form HWND is unavailable")
+	}
+	return p.hwnd, nil
+}
 func (d *driver) Show(id backend.Peer) error {
 	p, err := d.get(id)
 	if err != nil {
 		return err
 	}
-	d.api["ShowWindow"].Call(p.hwnd, 5)
+	d.api["ShowWindow"].Call(p.hwnd, swShow)
+	return nil
+}
+func (d *driver) Activate(id backend.Peer) error {
+	hwnd, err := d.formWindow(id)
+	if err != nil {
+		return err
+	}
+	if minimized, _, _ := d.api["IsIconic"].Call(hwnd); minimized != 0 {
+		d.api["ShowWindow"].Call(hwnd, swRestore)
+	} else {
+		d.api["ShowWindow"].Call(hwnd, swShowNA)
+	}
+	// Windows may deny foreground activation while another application has
+	// user focus. The existing window is shown in either case.
+	d.api["SetForegroundWindow"].Call(hwnd)
+	return nil
+}
+func (d *driver) Hide(id backend.Peer) error {
+	hwnd, err := d.formWindow(id)
+	if err != nil {
+		return err
+	}
+	d.api["ShowWindow"].Call(hwnd, swHide)
 	return nil
 }
 func (d *driver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
