@@ -32,13 +32,17 @@ Agreed on November 13, 2026 after a manual check of the dynamic example. The wor
 - [x] Golphi defines the public Go API, the component model, event behavior, layout, and the form format.
 - [x] Backends call platform APIs directly by default. When needed, a specific backend can use a prebuilt native bridge as an internal implementation detail. Applications use Golphi's Go API and build with `CGO_ENABLED=0`.
 
+## Q-11 — GTK4 distribution
+
+- [x] Golphi and the designer use the system GTK4 library and dependencies supplied by the distribution. File dialogs require GTK 4.10 or later. [Runtime requirements](../guides/quick-start.md) · [Designer guide](../guides/form-designer.md)
+
 ## Accepted decisions for the current scope
 
-Q-01 and Q-02 are closed. For Q-03–Q-14, the table below records what the current implementation defines. [Original decision register](../../archive/project/design.md#18-реестр-проектных-предложений)
+Q-01, Q-02, and Q-11 are closed. The table records the accepted decisions for the remaining questions within the current implementation. [Original decision register](../../archive/project/design.md#18-реестр-проектных-предложений)
 
 | Area | Accepted and implemented |
 | --- | --- |
-| Q-03, Q-11, Q-12 — platforms | Linux Mint 22.3 / amd64 / X11 with GTK 4.14.5 is the verified configuration. File dialogs require GTK 4.10 or later. Linux uses the system GTK4 library. Windows uses Win32, and the initial scope was verified on Windows 11 / amd64. [MVP matrix](../../../openspec/specs/native-ui-runtime/spec.md#requirement-native-mvp-platform-matrix) |
+| Q-03, Q-12 — platforms | Linux Mint 22.3 / amd64 / X11 with GTK 4.14.5 is the verified configuration. Windows uses Win32, and the initial scope was verified on Windows 11 / amd64. [MVP matrix](../../../openspec/specs/native-ui-runtime/spec.md#requirement-native-mvp-platform-matrix) |
 | Q-04 — startup and Post | `ui` locks the startup thread. `Form.Run` starts one main form and allows one attempt per process once the admission checks pass. `ui.Post` accepts work after the form is ready and before shutdown, always queues it without recursion, and executes it on the UI thread. Sequential submissions follow FIFO. Ordinary Post tasks have no owner. Shutdown cancels tasks that have yet to start. [Startup](../../../openspec/specs/native-ui-runtime/spec.md) · [Post](../../../openspec/specs/post-dispatch/spec.md) |
 | Q-05, Q-07 — shutdown and cleanup | Closing the main window starts normal shutdown and the close request cannot be vetoed. A panic in a handler or Post starts failure shutdown. Cleanup after callback exit continues independent operations after failures. `Run` retains the primary cause and available cleanup diagnostics. Destruction is logically immediate and idempotent. Native release can wait until callback exit. [Startup and exit](../../../openspec/specs/native-ui-runtime/spec.md) · [Application failures](../../../openspec/specs/application-failure/spec.md) · [Lifecycle](../../../openspec/specs/component-lifecycle/spec.md) |
 | Q-06 — events | Each event has one replaceable handler. Click and Change handlers use `func()`. Text changes in a handler are coalesced into a deferred notification. Shutdown, destruction, and detachment cancel pending delivery. Disabling the handler clears accumulated changes. Reattachment starts a new text comparison baseline. Direct moves between attached parents preserve it. [Events](../../../openspec/specs/component-events/spec.md) |
@@ -56,7 +60,6 @@ The original IDs are preserved. The [main specifications](../../../openspec/spec
 | ID | What remains to decide |
 | --- | --- |
 | Q-03 | Which other Linux distributions to include in the matrix and which minimum system requirements to specify for them. Wayland support and native verification. |
-| Q-11 | System or bundled distribution of GTK4 and its dependencies. |
 | Q-12 | Whether to add a Qt backend, how to select a backend in Auto mode, and which architectures and platforms to add. |
 
 ### Startup, errors, and events
