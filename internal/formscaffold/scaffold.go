@@ -197,7 +197,7 @@ func checkPackage(dir, output string, writeMain, requireMain bool, controls []fo
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
 				if d.Recv != nil {
-					if id, ok := fields[d.Name.Name]; ok && mainFormReceiver(d) {
+					if id, ok := fields[d.Name.Name]; ok && receiverType(d) == "MainForm" {
 						return fmt.Errorf("%s already defines MainForm.%s; choose a different Go name for control %q", path, d.Name.Name, id)
 					}
 					continue
@@ -239,16 +239,19 @@ func checkPackage(dir, output string, writeMain, requireMain bool, controls []fo
 	return nil
 }
 
-func mainFormReceiver(decl *ast.FuncDecl) bool {
+func receiverType(decl *ast.FuncDecl) string {
 	if decl.Recv.NumFields() != 1 {
-		return false
+		return ""
 	}
 	receiver := ast.Unparen(decl.Recv.List[0].Type)
 	if pointer, ok := receiver.(*ast.StarExpr); ok {
 		receiver = ast.Unparen(pointer.X)
 	}
 	name, ok := receiver.(*ast.Ident)
-	return ok && name.Name == "MainForm"
+	if !ok {
+		return ""
+	}
+	return name.Name
 }
 
 func bindingDeclaration(name string) bool {

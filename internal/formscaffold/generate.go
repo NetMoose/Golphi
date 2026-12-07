@@ -19,9 +19,6 @@ func ownerHeader(formName string) string {
 }
 
 func renderBindings(doc *forms.Document, formName string) ([]byte, error) {
-	controls := slices.Clone(doc.Controls)
-	slices.SortFunc(controls, func(a, b forms.Control) int { return strings.Compare(a.GoName, b.GoName) })
-
 	var src strings.Builder
 	src.WriteString(ownerHeader(formName))
 	src.WriteString(`
@@ -37,47 +34,54 @@ import (
 )
 `)
 	fmt.Fprintf(&src, "\n//go:embed %q\nvar golphiFormJSON []byte\n", formName)
-	src.WriteString("\n// MainForm provides typed access to controls in the saved form.\ntype MainForm struct {\n*ui.Form\n")
-	for _, c := range controls {
-		fmt.Fprintf(&src, "%s *ui.%s\n", c.GoName, c.Kind)
-	}
-	src.WriteString(`}
+	return renderTypedBinding(&src, doc, "MainForm", "golphiBind", "doc, err := forms.Read(bytes.NewReader(golphiFormJSON))")
+}
 
-// NewMainForm creates the logical form. Attach handlers before calling Run.
-func NewMainForm() (*MainForm, error) {
-	doc, err := forms.Read(bytes.NewReader(golphiFormJSON))
-	if err != nil {
-		return nil, fmt.Errorf("read embedded Golphi form: %w", err)
+func renderTypedBinding(src *strings.Builder, doc *forms.Document, name, binder, readDocument string) ([]byte, error) {
+	controls := slices.Clone(doc.Controls)
+	slices.SortFunc(controls, func(a, b forms.Control) int { return strings.Compare(a.GoName, b.GoName) })
+	fmt.Fprintf(src, "\n// %[1]s provides typed access to controls in the saved form.\ntype %[1]s struct {\n*ui.Form\n", name)
+	for _, c := range controls {
+		fmt.Fprintf(src, "%s *ui.%s\n", c.GoName, c.Kind)
 	}
-`)
+
+	fmt.Fprintf(src, `}
+
+// New%[1]s creates the logical form. Attach handlers before calling Run.
+func New%[1]s() (*%[1]s, error) {
+	%[2]s
+	if err != nil {
+		return nil, fmt.Errorf("read embedded Golphi form: %%w", err)
+	}
+`, name, readDocument)
 	index := "controls"
 	if len(controls) == 0 {
 		index = "_"
 	}
-	fmt.Fprintf(&src, "native, %s, err := doc.Build()\n", index)
-	src.WriteString(`if err != nil {
-		return nil, fmt.Errorf("build embedded Golphi form: %w", err)
+	fmt.Fprintf(src, "native, %s, err := doc.Build()\n", index)
+	fmt.Fprintf(src, `if err != nil {
+		return nil, fmt.Errorf("build embedded Golphi form: %%w", err)
 	}
-	f := &MainForm{Form: native}
-`)
+	f := &%s{Form: native}
+`, name)
 	for _, c := range controls {
-		fmt.Fprintf(&src, `if f.%[1]s, err = golphiBind[*ui.%[2]s](controls, %[3]q, %[1]q); err != nil {
+		fmt.Fprintf(src, `if f.%[1]s, err = %[4]s[*ui.%[2]s](controls, %[3]q, %[1]q); err != nil {
 		native.Destroy()
 		return nil, err
 	}
-`, c.GoName, c.Kind, c.ID)
+`, c.GoName, c.Kind, c.ID, binder)
 	}
 	src.WriteString("return f, nil\n}\n")
 	if len(controls) != 0 {
-		src.WriteString(`
-func golphiBind[T ui.Component](controls map[string]ui.Component, id, name string) (T, error) {
+		fmt.Fprintf(src, `
+func %s[T ui.Component](controls map[string]ui.Component, id, name string) (T, error) {
 	value, ok := controls[id].(T)
 	if !ok {
-		return value, fmt.Errorf("Golphi field %s: control %q must be %T, got %T; update bindings", name, id, value, controls[id])
+		return value, fmt.Errorf("Golphi field %%s: control %%q must be %%T, got %%T; update bindings", name, id, value, controls[id])
 	}
 	return value, nil
 }
-`)
+`, binder)
 	}
 	return format.Source([]byte(src.String()))
 }
