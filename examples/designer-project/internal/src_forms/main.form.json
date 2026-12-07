@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "title": "Golphi — Designer Project",
+  "width": 360,
+  "height": 125,
+  "controls": [
+    { "id": "settings", "goName": "OpenSettings", "kind": "Button", "text": "Open Settings", "x": 16, "y": 16, "width": 328, "height": 36 },
+    { "id": "status", "goName": "Status", "kind": "Label", "text": "Open a window from the second form.", "x": 16, "y": 64, "width": 328, "height": 36 }
+  ]
+}

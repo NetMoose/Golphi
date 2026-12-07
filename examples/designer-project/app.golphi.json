@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "command": "myapp",
+  "mainForm": "MainForm",
+  "forms": [
+    { "path": "internal/src_forms/main.form.json", "goName": "MainForm" },
+    { "path": "internal/src_forms/settings.form.json", "goName": "SettingsForm" }
+  ]
+}
