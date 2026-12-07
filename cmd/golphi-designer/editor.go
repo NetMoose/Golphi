@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/NetMoose/Golphi/forms"
+	"github.com/NetMoose/Golphi/internal/designerproject"
 )
 
 const (
@@ -27,6 +28,7 @@ type editor struct {
 	drag      dragOperation
 	savedPath string
 	savedForm []byte
+	project   *projectSession
 }
 
 type viewport struct {
@@ -54,6 +56,7 @@ func newDocument() *forms.Document {
 func (e *editor) setDocument(doc *forms.Document) {
 	e.doc = doc
 	e.selected = ""
+	e.view = viewport{}
 	e.drag = dragOperation{}
 	e.savedPath = ""
 	e.savedForm = nil
@@ -75,18 +78,20 @@ func (e *editor) load(path string) error {
 	if err != nil {
 		return err
 	}
+	if filepath.Base(path) == designerproject.Filename {
+		return e.openProject(path)
+	}
 	doc, err := readForm(path)
 	if err != nil {
 		return err
 	}
-	snapshot, err := json.Marshal(doc)
+	draft, err := openedDraft(doc)
 	if err != nil {
 		return err
 	}
-	// Legacy names are a pending change until the user saves them.
-	doc.AssignGoNames()
-	e.setDocument(doc)
-	e.savedPath, e.savedForm = path, snapshot
+	e.project = nil
+	e.setDocument(draft.doc)
+	e.savedPath, e.savedForm = path, draft.saved
 	return nil
 }
 
@@ -107,6 +112,9 @@ func (e *editor) save(path string) error {
 	if err != nil {
 		return err
 	}
+	if filepath.Base(path) == designerproject.Filename {
+		return fmt.Errorf("%s предназначен для файла проекта", designerproject.Filename)
+	}
 	snapshot, err := json.Marshal(e.doc)
 	if err != nil {
 		return err
@@ -125,6 +133,9 @@ func (e *editor) scaffoldPath(path string) (string, error) {
 	path, err := absoluteFormPath(path)
 	if err != nil {
 		return "", err
+	}
+	if project := standaloneProject(path); project != "" {
+		return "", fmt.Errorf("для генерации откройте проект %s", project)
 	}
 	current, err := json.Marshal(e.doc)
 	if err != nil {
@@ -152,6 +163,30 @@ func (e *editor) scaffoldPath(path string) (string, error) {
 		return "", errors.New("файл формы изменился: откройте или сохраните его заново")
 	}
 	return path, nil
+}
+
+func standaloneProject(path string) string {
+	dir := filepath.Dir(path)
+	if project := projectForSourceDir(dir); project != "" {
+		return project
+	}
+	// A symlinked path can also name a source in a project.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return projectForSourceDir(filepath.Dir(real))
+	}
+	return ""
+}
+
+func projectForSourceDir(sourceDir string) string {
+	root := filepath.Dir(filepath.Dir(sourceDir))
+	if filepath.Join(root, filepath.FromSlash(designerproject.SourceDir)) != sourceDir {
+		return ""
+	}
+	manifest := filepath.Join(root, designerproject.Filename)
+	if _, err := os.Lstat(manifest); err == nil {
+		return manifest
+	}
+	return ""
 }
 
 func writeForm(path string, doc *forms.Document) error {

@@ -131,6 +131,15 @@ func Load(path string) (*Project, error) {
 
 // Save checks the project and its sources, then publishes a complete manifest.
 func Save(path string, project *Project) error {
+	return save(path, project, nil)
+}
+
+// SaveRevision publishes the manifest only if its current bytes match expected.
+func SaveRevision(path string, project *Project, expected []byte) error {
+	return save(path, project, &expected)
+}
+
+func save(path string, project *Project, expected *[]byte) error {
 	root, err := openProjectRoot(path)
 	if err != nil {
 		return err
@@ -139,7 +148,7 @@ func Save(path string, project *Project) error {
 	if err := project.validateFiles(root); err != nil {
 		return fmt.Errorf("save project %s: %w", path, err)
 	}
-	if err := publish(root, project); err != nil {
+	if err := publish(root, project, expected); err != nil {
 		return fmt.Errorf("save project %s: %w", path, err)
 	}
 	return nil
@@ -203,7 +212,7 @@ func readRegular(root *os.Root, path string) ([]byte, error) {
 	return io.ReadAll(file)
 }
 
-func publish(root *os.Root, project *Project) error {
+func publish(root *os.Root, project *Project, expected *[]byte) error {
 	previous, err := root.Lstat(Filename)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -232,6 +241,18 @@ func publish(root *os.Root, project *Project) error {
 		return err
 	}
 	name := filepath.Base(tmp.Name())
+	if expected != nil {
+		data, err := readRegular(root, Filename)
+		if errors.Is(err, os.ErrNotExist) {
+			return revisionChanged()
+		}
+		if err != nil {
+			return err
+		}
+		if previous == nil || !bytes.Equal(data, *expected) {
+			return revisionChanged()
+		}
+	}
 	if previous == nil {
 		return root.Link(name, Filename)
 	}
@@ -243,6 +264,10 @@ func publish(root *os.Root, project *Project) error {
 		return fmt.Errorf("%s changed while saving it; retry", Filename)
 	}
 	return root.Rename(name, Filename)
+}
+
+func revisionChanged() error {
+	return fmt.Errorf("%s changed on disk; reopen the project", Filename)
 }
 
 // ModulePath returns the declared module path of the existing go.mod in root.

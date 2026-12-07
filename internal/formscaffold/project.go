@@ -135,6 +135,11 @@ func GenerateProject(projectPath string, createMain bool) (ProjectResult, error)
 	if embed == nil && !createMain {
 		return result, fmt.Errorf("%s is missing; create the project scaffold first", embedPath)
 	}
+	if embed == nil {
+		if err := checkNewProjectFilename(embedPath); err != nil {
+			return result, err
+		}
+	}
 	if embed != nil {
 		if err := checkProjectEmbed(embedPath, embed.data); err != nil {
 			return result, err
@@ -161,6 +166,9 @@ func GenerateProject(projectPath string, createMain bool) (ProjectResult, error)
 				return result, err
 			}
 			if needed {
+				if err := checkNewProjectFilename(mainPath); err != nil {
+					return result, err
+				}
 				starter, err = renderProjectStarter(module, project.MainForm)
 				if err != nil {
 					return result, fmt.Errorf("format main.go: %w", err)
@@ -224,6 +232,23 @@ func checkOutputDir(path string) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("%s must be a directory without a symlink", path)
+	}
+	return nil
+}
+
+func checkNewProjectFilename(path string) error {
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.EqualFold(name, entry.Name()) {
+			return fmt.Errorf("%s conflicts with existing %s", path, filepath.Join(dir, entry.Name()))
+		}
 	}
 	return nil
 }

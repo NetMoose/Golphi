@@ -162,6 +162,42 @@ func TestSaveKeepsExistingProjectOnValidationError(t *testing.T) {
 	}
 }
 
+func TestSaveRevisionRejectsStaleManifestBytes(t *testing.T) {
+	root, project := fixture(t)
+	path := filepath.Join(root, Filename)
+	if err := Save(path, &project); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	current := project
+	current.Command = "current"
+	if err := SaveRevision(path, &current, first); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	project.Command = "stale"
+	requireError(t, SaveRevision(path, &project, first), "changed on disk")
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(second) {
+		t.Fatalf("stale revision changed the newer manifest: %q, %v", got, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	requireError(t, SaveRevision(path, &project, second), "changed on disk")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("checked save unexpectedly recreated the missing manifest: %v", err)
+	}
+}
+
 func TestSaveRejectsLinkedManifest(t *testing.T) {
 	root, project := fixture(t)
 	target := filepath.Join(filepath.Dir(root), "manifest.json")

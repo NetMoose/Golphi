@@ -22,7 +22,13 @@ const defaultPath = "main.form.json"
 
 type window struct {
 	editor
-	form                                           *ui.Form
+	form, prompt                                   *ui.Form
+	app                                            *ui.Application
+	closing                                        bool
+	projectPanel                                   *ui.Panel
+	projectList                                    *ui.ListBox
+	saveAs, errorDetails                           *ui.Button
+	fullError                                      string
 	id, goName, parent, caption, geometry          *ui.Edit
 	fileName                                       *ui.Label
 	selection, captionLabel, geometryLabel, status *ui.Label
@@ -51,19 +57,25 @@ func run(args []string) error {
 			return fmt.Errorf("открыть %q: %w", args[0], err)
 		}
 	default:
-		return fmt.Errorf("использование: golphi-designer [файл.form.json]")
+		return fmt.Errorf("использование: golphi-designer [файл.form.json | app.golphi.json]")
 	}
 
 	form := ui.NewForm()
 	w.form = form
 	form.SetTitle("Golphi — редактор формы")
-	form.SetClientSize(1008, 690)
+	form.SetClientSize(1274, 690)
 	w.build(form)
+	w.app = ui.NewApplication()
+	w.app.SetMainForm(form)
+	form.SetOnCloseQuery(w.queryClose)
+	if err := w.refreshProjectList(); err != nil {
+		return err
+	}
 	w.refreshFileName()
 	if err := w.refreshInspector(); err != nil {
 		return err
 	}
-	w.report(nil, "Выберите контрол на палитре или откройте файл формы.")
+	w.report(nil, "Выберите контрол, откройте форму или создайте проект.")
 
 	canvas := ui.NewPanel(form)
 	canvas.SetBounds(126, 62, 614, 524)
@@ -72,6 +84,9 @@ func run(args []string) error {
 	}
 	w.surface.Scene = w.layout
 	w.surface.DragStart = func(x, y int) {
+		if w.prompt != nil {
+			return
+		}
 		w.startDrag(image.Pt(x, y))
 		if err := w.refreshInspector(); err != nil {
 			w.report(err, "")
@@ -87,41 +102,48 @@ func run(args []string) error {
 	if err := designersurface.Attach(canvas, &w.surface); err != nil {
 		return err
 	}
-	return form.Run()
+	return w.app.Run()
 }
 
 func (w *window) build(form *ui.Form) {
-	button(form, 10, 10, 100, "Новая", func() {
-		w.setDocument(newDocument())
-		w.refreshFileName()
-		w.update(nil, "Создана пустая форма.")
-	})
-	button(form, 118, 10, 106, "Открыть", func() {
-		w.chooseFormFile(false)
-	})
-	button(form, 232, 10, 130, "Сохранить", func() {
-		if w.savedPath == "" {
-			w.chooseFormFile(true)
-			return
+	button(form, 10, 10, 100, "Новая", w.action(func() {
+		w.beforeLeaving(func() {
+			w.project = nil
+			w.setDocument(newDocument())
+			w.projectChanged(nil, "Создана пустая форма.")
+		})
+	}))
+	button(form, 118, 10, 106, "Открыть", w.action(func() {
+		w.chooseFormFile(false, nil)
+	}))
+	button(form, 232, 10, 130, "Сохранить", w.action(func() {
+		w.saveCurrent(nil)
+	}))
+	w.saveAs = button(form, 370, 10, 158, "Сохранить как…", w.action(func() {
+		if w.project == nil {
+			w.chooseFormFile(true, nil)
 		}
-		w.saveForm(w.savedPath)
-	})
-	button(form, 370, 10, 158, "Сохранить как…", func() {
-		w.chooseFormFile(true)
-	})
+	}))
 	w.fileName = label(form, 536, 14, 462, "")
+	w.buildProjectPanel()
 
 	label(form, 10, 63, 106, "Палитра")
 	for i, kind := range forms.Kinds() {
-		button(form, 10, 96+i*41, 106, kind, func() {
+		button(form, 10, 96+i*41, 106, kind, w.action(func() {
 			w.add(kind)
 			w.update(nil, "Контрол добавлен.")
-		})
+		}))
 	}
 	label(form, 540, 586, 200, "Файловые диалоги")
 	w.dialogs = ui.NewListBox(form)
 	w.dialogs.SetBounds(540, 612, 200, 52)
 	w.dialogs.SetOnChange(func() {
+		if w.prompt != nil {
+			if err := w.refreshDialogs(); err != nil {
+				w.report(err, "")
+			}
+			return
+		}
 		w.selected = ""
 		if i := w.dialogs.SelectedIndex(); i >= 0 && i < len(w.dialogIDs) {
 			w.selected = w.dialogIDs[i]
@@ -129,24 +151,28 @@ func (w *window) build(form *ui.Form) {
 		w.drag.active = false
 		w.update(nil, "")
 	})
-	button(form, 126, 603, 188, "Создать Go-каркас", func() {
+	button(form, 126, 603, 188, "Создать Go-каркас", w.action(func() {
 		w.generateScaffold(true)
-	})
-	button(form, 326, 603, 206, "Обновить привязки", func() {
+	}))
+	button(form, 326, 603, 206, "Обновить привязки", w.action(func() {
 		w.generateScaffold(false)
-	})
-	w.status = label(form, 10, 664, 728, "")
+	}))
+	w.status = label(form, 10, 664, 1040, "")
+	w.errorDetails = ui.NewButton(form)
+	w.errorDetails.SetBounds(1070, 653, 194, 34)
+	w.errorDetails.SetText("Подробности…")
+	w.errorDetails.SetOnClick(w.action(w.showErrorDetails))
 
 	const x, width = 754, 244
-	button(form, x, 63, 54, "‹", func() {
+	button(form, x, 63, 54, "‹", w.action(func() {
 		w.selectRelative(-1)
 		w.update(nil, "")
-	})
+	}))
 	w.selection = label(form, x+58, 68, 128, "")
-	button(form, x+190, 63, 54, "›", func() {
+	button(form, x+190, 63, 54, "›", w.action(func() {
 		w.selectRelative(1)
 		w.update(nil, "")
-	})
+	}))
 	label(form, x, 101, width, "ID компонента")
 	w.id = edit(form, x, 126, width)
 	w.id.SetOnChange(func() { w.id.SetText(w.selected) })
@@ -158,22 +184,22 @@ func (w *window) build(form *ui.Form) {
 	w.caption = edit(form, x, 311, width)
 	w.geometryLabel = label(form, x, 356, width, "")
 	w.geometry = edit(form, x, 381, width)
-	button(form, x, 431, width, "Применить свойства", func() {
+	button(form, x, 431, width, "Применить свойства", w.action(func() {
 		err := w.applyInspector()
 		if err != nil {
 			w.report(err, "")
 			return
 		}
 		w.update(nil, "Свойства применены.")
-	})
-	button(form, x, 476, width, "Удалить выбранный", func() {
+	}))
+	button(form, x, 476, width, "Удалить выбранный", w.action(func() {
 		if w.selected == "" {
 			w.report(nil, "Выберите контрол для удаления.")
 			return
 		}
 		w.removeSelected()
 		w.update(nil, "Контрол удалён.")
-	})
+	}))
 	w.extendedLabel = label(form, x, 517, width, "")
 	w.multiline = ui.NewMemo(form)
 	w.multiline.SetBounds(x, 545, width, 91)
@@ -349,6 +375,20 @@ func (w *window) applyInspector() error {
 }
 
 func (w *window) inspectedDocument() (*forms.Document, error) {
+	next, err := w.editedDocument()
+	if err != nil {
+		return nil, err
+	}
+	if err := next.Validate(); err != nil {
+		return nil, err
+	}
+	if err := next.ValidateGoNames(); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func (w *window) editedDocument() (*forms.Document, error) {
 	next := *w.doc
 	i := w.controlIndex(w.selected)
 	if i < 0 {
@@ -374,16 +414,14 @@ func (w *window) inspectedDocument() (*forms.Document, error) {
 			return nil, err
 		}
 	}
-	if err := next.Validate(); err != nil {
-		return nil, err
-	}
-	if err := next.ValidateGoNames(); err != nil {
-		return nil, err
-	}
 	return &next, nil
 }
 
 func (w *window) generateScaffold(createMain bool) {
+	if w.project != nil {
+		w.requestProjectGeneration(createMain)
+		return
+	}
 	path, err := w.scaffoldPath(w.savedPath)
 	if err != nil {
 		w.report(err, "")
@@ -446,38 +484,47 @@ func (w *window) update(err error, status string) {
 }
 
 func (w *window) report(err error, status string) {
+	var detailsParent ui.Container
+	w.fullError = ""
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		runes := []rune(strings.ReplaceAll(err.Error(), "\n", " "))
-		if len(runes) > 78 {
-			runes = append(runes[:77], '…')
+		w.fullError = err.Error()
+		runes := []rune(strings.ReplaceAll(w.fullError, "\n", " "))
+		const limit = 112
+		if len(runes) > limit {
+			runes = append(append(runes[:32:32], '…'), runes[len(runes)-(limit-33):]...)
 		}
 		status = "Ошибка: " + string(runes)
+		detailsParent = w.form
 	}
 	w.status.SetText(status)
+	if err := w.errorDetails.SetParent(detailsParent); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
 }
 
-func button(form *ui.Form, x, y, width int, caption string, click func()) {
+func button(form ui.Container, x, y, width int, caption string, click func()) *ui.Button {
 	c := ui.NewButton(form)
 	c.SetText(caption)
 	c.SetOnClick(click)
 	place(form, c, x, y, width, 34)
+	return c
 }
 
-func label(form *ui.Form, x, y, width int, text string) *ui.Label {
+func label(form ui.Container, x, y, width int, text string) *ui.Label {
 	c := ui.NewLabel(form)
 	c.SetText(text)
 	place(form, c, x, y, width, 26)
 	return c
 }
 
-func edit(form *ui.Form, x, y, width int) *ui.Edit {
+func edit(form ui.Container, x, y, width int) *ui.Edit {
 	c := ui.NewEdit(form)
 	place(form, c, x, y, width, 34)
 	return c
 }
 
-func place(form *ui.Form, c interface {
+func place(form ui.Container, c interface {
 	SetBounds(x, y, width, height int)
 	SetParent(ui.Container) error
 }, x, y, width, height int) {

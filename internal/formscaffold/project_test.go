@@ -196,6 +196,28 @@ func TestGenerateProjectPreflightsAllOutputs(t *testing.T) {
 		{"incompatible embedding", "embed.go", func(t *testing.T, root string) {
 			writeTestFile(t, filepath.Join(root, "internal/src_forms/embed.go"), []byte("package src_forms\n"))
 		}},
+		{"case-folded embedding filename", "Embed.go", func(t *testing.T, root string) {
+			original := filepath.Join(root, "internal/src_forms/embed.go")
+			conflict := filepath.Join(root, "internal/src_forms/Embed.go")
+			if _, err := os.Lstat(conflict); err == nil {
+				t.Skip("filesystem is case-insensitive")
+			}
+			if err := os.Remove(original); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, conflict, []byte("package src_forms\nconst UserCode = true\n"))
+		}},
+		{"case-folded startup filename", "Main.go", func(t *testing.T, root string) {
+			original := filepath.Join(root, "cmd/demo/main.go")
+			conflict := filepath.Join(root, "cmd/demo/Main.go")
+			if _, err := os.Lstat(conflict); err == nil {
+				t.Skip("filesystem is case-insensitive")
+			}
+			if err := os.Remove(original); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, conflict, []byte("package main\nconst UserCode = true\n"))
+		}},
 		{"missing embed import", "embed.go", func(t *testing.T, root string) {
 			writeTestFile(t, filepath.Join(root, "internal/src_forms/embed.go"), []byte("package src_forms\n//go:embed *.form.json\nvar Files embed.FS\n"))
 		}},
