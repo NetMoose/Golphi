@@ -38,6 +38,29 @@ golphi-designer examples/designer-notes/notes.form.json
 CGO_ENABLED=0 go run ./examples/designer-notes
 ```
 
+## Work on a project with several forms
+
+Project mode keeps a list of forms and marks the main one. Try the [main window and settings example](../../../examples/designer-project/app.golphi.json). Start the designer from the checkout root, then run the application in another terminal.
+
+```sh
+CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-project/app.golphi.json
+```
+
+```sh
+cd examples/designer-project
+CGO_ENABLED=0 go run ./cmd/myapp
+```
+
+Click **Open Settings** and change the text in the settings window. The main window displays the new value. The handler is in the [example's main.go](../../../examples/designer-project/cmd/myapp/main.go).
+
+To make your own project, start with an existing Go module that can resolve the current Golphi version. In the designer, click **Новый проект…** (New project), select its `go.mod`, and enter the command name. In the project panel, choose **Добавить форму…** (Add form) or **Импортировать JSON…** (Import JSON). Select a form and click **Назначить главной** (Set as main).
+
+**Создать Go-каркас** (Create Go scaffold) prompts you to save edits and creates `cmd/<command>/main.go`, bindings in `internal/forms`, and a shared `internal/src_forms/embed.go`. The form files live alongside `embed.go`. Run your command with `CGO_ENABLED=0 go run ./cmd/<command>` from the module root. Add handlers in your own `main.go` and use `app.Show` to open additional windows.
+
+**Обновить привязки** (Refresh bindings) changes the project's bindings only. Check calls to removed constructors in your Go code after renaming or excluding a form. Changing the main form affects the next creation of a missing `main.go`. Edit the existing entry point yourself when you want to change startup. For layout-only edits, save the JSON and rebuild.
+
+If a project or form file changes on disk after opening, the designer asks you to reopen the project before saving or generating.
+
 ## Create an application in a separate Go module
 
 1. Create a new `$HOME/golphi-first-app` directory and add Golphi by following the [quick start steps](quick-start.md#add-golphi-to-a-separate-module).

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "title": "Golphi — Project Settings",
+  "width": 360,
+  "height": 100,
+  "controls": [
+    { "id": "name", "goName": "Name", "kind": "Edit", "text": "Edit me", "x": 16, "y": 16, "width": 328, "height": 36 }
+  ]
+}
