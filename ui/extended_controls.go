@@ -143,7 +143,7 @@ func (c *ListBox) SetItemsAndSelection(items []string, index int) error {
 func (c *ListBox) applyList(next backend.ControlState) error {
 	if c.attached() && c.ownerRoot().started {
 		r, _ := c.runtime.(*application)
-		if r == nil || !r.eventsRunning() || r.peers[&c.component] == 0 || c.writing {
+		if r == nil || r.treeChanging || (!r.running && !r.closing) || r.peers[&c.component] == 0 || c.writing {
 			return fmt.Errorf("ui: list update unavailable")
 		}
 		d, ok := r.driver.(backend.ListBoxUpdater)

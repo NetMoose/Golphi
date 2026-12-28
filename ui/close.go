@@ -28,6 +28,7 @@ const (
 var errClosing = errors.New("ui: form is closing")
 
 type formClose struct {
+	approved      bool
 	onClose       func(*CloseRequest)
 	request       *CloseRequest
 	queryingClose bool
@@ -36,6 +37,7 @@ type formClose struct {
 }
 
 type closeCoordinator struct {
+	exit         *exitRequest
 	closing      bool
 	closeWork    []func()
 	ordinaryNext bool
@@ -137,17 +139,16 @@ func (f *Form) close(done func(CloseResult, error)) (CloseResult, error) {
 		return CloseCancelled, err
 	}
 	q := f.request
+	if f == r.form || (r.exit != nil && (q == nil || q.reason == CloseReasonApplication)) {
+		return r.requestExit(f, done)
+	}
 	if q != nil {
 		if done != nil {
 			q.done = append(q.done, done)
 		}
 		return ClosePending, nil
 	}
-	reason := CloseReasonForm
-	if f == r.form {
-		reason = CloseReasonApplication
-	}
-	q = &CloseRequest{form: f, reason: reason, result: ClosePending}
+	q = &CloseRequest{form: f, reason: CloseReasonForm, result: ClosePending}
 	if done != nil {
 		q.done = append(q.done, done)
 	}
@@ -187,12 +188,21 @@ func (r *application) query(q *CloseRequest) error {
 func (r *application) resolveClose(q *CloseRequest) {
 	f := q.form
 	f.request = nil
-	r.queueResults(f, q.result, q.done)
-	if q.result == CloseAccepted {
-		if f == r.form {
-			r.beginClosing()
+	if q.reason == CloseReasonApplication {
+		r.exit.waiting = nil
+		if q.result == CloseCancelled {
+			r.finishExit(CloseCancelled)
 			return
 		}
+		r.setApproval(f, true)
+		r.advanceExit()
+		return
+	}
+	r.queueResults(f, q.result, q.done)
+	if q.result == CloseCancelled && r.exit != nil {
+		r.finishExit(CloseCancelled)
+	}
+	if q.result == CloseAccepted {
 		f.closing = true
 		for _, c := range formParticipants(f) {
 			c.cancelTextNotification()

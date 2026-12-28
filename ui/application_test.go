@@ -211,7 +211,7 @@ func modelessLifecycle() {
 		other, hidden := NewForm(), NewForm()
 		for _, form := range []*Form{other, hidden} {
 			form.SetTitle("kept")
-			form.SetOnCloseQuery(func() bool { panic("secondary query during shutdown") })
+			form.SetOnCloseQuery(func() bool { queries++; return true })
 			require(app.Show(form) == nil)
 		}
 		r := main.runtime.(*application)
@@ -220,7 +220,7 @@ func modelessLifecycle() {
 		require(Post(func() { panic("post ran after main close") }) == nil)
 		closed, err = main.Close()
 		require(closed == CloseAccepted && err == nil && Post(func() {}) != nil)
-		require(len(d.destroyed) == 2)
+		require(queries == 13 && len(d.destroyed) == 2)
 	}
 	require(app.Run() == nil && d.loopCount == 1 && len(d.live) == 0 && len(d.destroyed) == 6)
 }

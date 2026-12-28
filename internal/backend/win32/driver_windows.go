@@ -124,7 +124,7 @@ func (d *driver) load() error {
 		name    string
 		symbols []string
 	}{
-		{"user32.dll", []string{"RegisterClassExW", "UnregisterClassW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "PeekMessageW", "MsgWaitForMultipleObjectsEx", "TranslateMessage", "DispatchMessageW", "ShowWindow", "IsIconic", "SetForegroundWindow", "SetWindowTextW", "GetWindowTextLengthW", "GetWindowTextW", "AdjustWindowRectExForDpi", "GetDpiForSystem", "SystemParametersInfoForDpi", "SetThreadDpiAwarenessContext", "LoadCursorW", "SetParent", "GetParent", "SetWindowPos", "GetFocus", "SetFocus", "SendMessageW", "GetCaretPos", "GetKeyState", "SetWindowLongPtrW", "CallWindowProcW", "IsWindow"}},
+		{"user32.dll", []string{"RegisterClassExW", "UnregisterClassW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "PeekMessageW", "MsgWaitForMultipleObjectsEx", "TranslateMessage", "DispatchMessageW", "ShowWindow", "EnableWindow", "IsIconic", "SetForegroundWindow", "SetWindowTextW", "GetWindowTextLengthW", "GetWindowTextW", "AdjustWindowRectExForDpi", "GetDpiForSystem", "SystemParametersInfoForDpi", "SetThreadDpiAwarenessContext", "LoadCursorW", "SetParent", "GetParent", "SetWindowPos", "GetFocus", "SetFocus", "SendMessageW", "GetCaretPos", "GetKeyState", "SetWindowLongPtrW", "CallWindowProcW", "IsWindow"}},
 		{"kernel32.dll", []string{"GetModuleHandleW", "SetLastError", "CreateEventW", "SetEvent", "ResetEvent", "CloseHandle", "WaitForSingleObject"}},
 		{"gdi32.dll", []string{"CreateFontIndirectW", "DeleteObject"}},
 	} {

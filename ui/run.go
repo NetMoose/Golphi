@@ -58,6 +58,10 @@ func (a *Application) Run() (err error) {
 			r.cleanupOp("close", r.driver.Close)
 		}
 		for _, c := range r.participants {
+			if c.form != nil {
+				c.form.closing = false
+				c.form.approved = false
+			}
 			c.runtime = nil
 		}
 		a.runtime = nil
@@ -234,9 +238,13 @@ func (r *application) stop() {
 		postQueue.CompareAndSwap(r.queue, nil)
 	}
 	r.running = false
+	r.exit = nil
 	r.closeWork = nil
 	r.notifications = nil
 	for _, c := range r.participants {
+		if c.form != nil {
+			c.form.request = nil
+		}
 		c.cancelTextNotification()
 		r.cancelResize(c)
 	}
@@ -276,8 +284,13 @@ func (r *application) componentDestroyed(c *component) {
 		c.releaseParent = r.peers[c.parent.componentIdentity()]
 	}
 	if c == &r.form.component {
+		if r.exit != nil {
+			r.exit.result = CloseAccepted
+		}
 		r.stop()
 		r.driver.Quit()
+	} else if c.form != nil {
+		r.forgetForm(c.form)
 	}
 	// Resource release happens in outer dispatch or after native Run returns.
 }
@@ -289,7 +302,7 @@ func (r *application) event(e backend.Event) {
 	if c == nil || c.Destroyed() || r.bindingGenerations[e.Peer] != e.Generation {
 		return
 	}
-	if c.ownerRoot().closing {
+	if f := c.ownerRoot(); f.closing || (f.approved && e.Kind != backend.ClientResize) {
 		return
 	}
 	if p := backend.Capture(func() {

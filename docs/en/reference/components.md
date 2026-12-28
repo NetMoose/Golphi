@@ -145,3 +145,19 @@ for that form. A panic stops delivery. Cleanup failures reach `app.Run()`.
 During an accepted local close the window permits reads and silent value
 writes only, plus destruction. Another Close returns CloseAccepted. Other
 windows continue running.
+
+### Application exit
+
+Closing a secondary window independently uses `ui.CloseReasonForm`. Main window
+exit waits for those requests. A veto cancels exit. Windows already closed
+stay closed. The application then asks the main form followed by all remaining
+windows in first-show order, including hidden windows, with
+`ui.CloseReasonApplication`. Each can veto. Post and dialogs remain available
+during deferral, but new forms cannot open. Approved windows block input until
+a veto. Programmatic edits do not revoke approval. The application must protect
+any subsequent changes.
+
+After all approvals Post returns `ui.ErrNotRunning`. Pending tasks and ordinary
+notifications are cancelled. Final callbacks can read live properties and
+write values silently. Show, Hide, launching dialogs, new CloseAsync calls,
+geometry changes and reparenting return errors.

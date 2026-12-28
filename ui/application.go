@@ -67,6 +67,9 @@ func (a *Application) Show(f *Form) error {
 		}
 		return d.Activate(p)
 	}
+	if r.exit != nil {
+		return errors.New("ui: cannot open a new form during exit approval")
+	}
 	return r.firstShow(f)
 }
 

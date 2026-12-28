@@ -35,6 +35,16 @@ func TestNativeModelessApplication(t *testing.T) {
 type modelessObserver struct {
 	*nativeObserver
 	backend.WindowVisibility
+	backend.WindowInput
+	blocked map[backend.Peer]bool
+}
+
+func (o *modelessObserver) SetInputEnabled(id backend.Peer, enabled bool) error {
+	if err := o.WindowInput.SetInputEnabled(id, enabled); err != nil {
+		return err
+	}
+	o.blocked[id] = !enabled
+	return nil
 }
 
 func nativeModelessScenario() {
@@ -52,6 +62,8 @@ func nativeModelessScenario() {
 			destroyCalls: make(map[backend.Peer]int),
 		},
 		WindowVisibility: windows,
+		WindowInput:      native.(backend.WindowInput),
+		blocked:          make(map[backend.Peer]bool),
 	}
 	newDriver = func() backend.Driver { return observer }
 
@@ -73,18 +85,12 @@ func nativeModelessScenario() {
 					require(Post(func() {
 						edit.SetText("destroy before delivery")
 						require(changes == 1 && edit.Text() == "destroy before delivery")
-						if ok, err := settings.Close(); ok != CloseAccepted || err != nil {
+						if result, err := settings.Close(); result != CloseAccepted || err != nil {
 							panic("settings close failed")
 						}
 						require(settings.Destroyed() && edit.Destroyed() && !edit.pending)
 						require(changes == 1)
-						hidden := NewForm()
-						hidden.SetTitle("Golphi native modeless hidden")
-						hidden.SetOnCloseQuery(func() bool { panic("application exit asked a secondary window") })
-						require(app.Show(hidden) == nil && hidden.Hide() == nil)
-						ok, err := main.Close()
-						require(ok == CloseAccepted && err == nil && Post(func() {}) != nil)
-						close(closed)
+						observer.nativeModelessExit(app, main, closed)
 					}) == nil)
 				})
 				require(app.Show(settings) == nil && changes == 0)
@@ -111,8 +117,8 @@ func nativeModelessScenario() {
 							settings.SetTitle("close was canceled")
 							return false
 						})
-						ok, err := settings.Close()
-						require(ok == CloseCancelled && err == nil && !settings.Destroyed())
+						result, err := settings.Close()
+						require(result == CloseCancelled && err == nil && !settings.Destroyed())
 						require(settings.Title() == "close was canceled")
 						settings.SetOnCloseQuery(nil)
 						require(changes == 0)
@@ -129,5 +135,39 @@ func nativeModelessScenario() {
 	for _, calls := range observer.destroyCalls {
 		require(calls == 1)
 	}
-	fmt.Println("native modeless PASS: two form trees, restore after hiding all windows, close cancellation and release")
+	fmt.Println("native modeless PASS: two form trees, restore after hiding all windows, deferred exit veto, input restoration and release")
+}
+
+func (o *modelessObserver) nativeModelessExit(app *Application, main *Form, closed chan struct{}) {
+	hidden := NewForm()
+	hidden.SetTitle("Golphi native modeless hidden")
+	require(app.Show(hidden) == nil && hidden.Hide() == nil)
+	mainPeer := main.runtime.(*application).peers[&main.component]
+	queries := 0
+	hidden.SetOnCloseRequest(func(request *CloseRequest) {
+		queries++
+		require(request.Reason() == CloseReasonApplication)
+		if queries == 2 {
+			request.Accept()
+			return
+		}
+		request.Defer()
+		require(Post(func() {
+			require(o.blocked[mainPeer])
+			main.SetTitle("updated during exit")
+			require(main.Title() == "updated during exit")
+			request.Cancel()
+		}) == nil)
+	})
+	result, err := main.Close()
+	require(result == ClosePending && err == nil && queries == 1)
+	require(main.CloseAsync(func(result CloseResult, err error) {
+		require(result == CloseCancelled && err == nil && !hidden.Destroyed() && !o.blocked[mainPeer])
+		require(Post(func() {
+			result, err := main.Close()
+			require(result == CloseAccepted && err == nil && queries == 2)
+			require(Post(func() {}) != nil)
+			close(closed)
+		}) == nil)
+	}) == nil)
 }
