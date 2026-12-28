@@ -29,7 +29,7 @@ func init() {
 			operations := []func(){
 				func() { NewEdit(f) }, func() { NewButton(f) }, func() { NewLabel(f) }, func() { NewPanel(f) }, func() { NewForm() },
 				func() { _ = attached.SetParent(dead) }, func() { _ = detached.SetParent(f) },
-				func() { attached.SetBounds(0, 0, 0, 0) },
+				func() { attached.SetBounds(0, 0, 0, 0) }, func() { attached.SetAnchors(AnchorLeft) }, func() { attached.Bounds() }, func() { attached.Anchors() }, func() { f.ClientSize() }, func() { f.SetResizable(true) }, func() { f.SetMinClientSize(1, 1) },
 				func() { _ = attached.SetParent(f) }, func() { _ = detached.SetParent(inner) }, func() { _ = outer.SetParent(nil) },
 				func() { detached.SetBounds(1, 2, 30, 40) },
 			}
@@ -39,7 +39,7 @@ func init() {
 				require(p != nil && strings.Contains(fmt.Sprint(p), "UI thread"))
 			}
 			require(d.calls == beforeCalls && nextComponentOrder == beforeOrder && len(f.owned) == beforeOwned)
-			require(detached.bounds == (backend.Bounds{}) && detached.Parent() == inner && outer.Parent() == nil)
+			require(detached.bounds == (backend.Bounds{Width: 120, Height: 28}) && detached.Parent() == inner && outer.Parent() == nil)
 			go func() { var p any; func() { defer func() { p = recover() }(); _ = dead.SetParent(nil) }(); worker <- p }()
 			require(fmt.Sprint(<-worker) == "ui: operation on destroyed component")
 			go func() {
@@ -69,10 +69,10 @@ func init() {
 					e.started, p.started = true, true
 					e.SetBounds(5, 6, 70, 80)
 					require(e.bounds.Width == 70)
-					expectPanic(func() { attached.SetBounds(1, 2, 3, 4) })
+					require(attached.SetBounds(1, 2, 3, 4) == nil && attached.bounds.Width == 3 && d.configs[1].Bounds == attached.bounds)
 					expectPanic(func() { f.SetClientSize(300, 200) })
 					require(p.SetParent(f) != nil && attached.SetParent(nil) != nil)
-					require(d.calls == calls)
+					require(d.calls == calls+1)
 				})
 			}()
 			require(<-posted == nil)

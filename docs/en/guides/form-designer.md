@@ -38,6 +38,22 @@ golphi-designer examples/designer-notes/notes.form.json
 CGO_ENABLED=0 go run ./examples/designer-notes
 ```
 
+## Preview anchored controls
+
+Use a designer and library that support v2 forms. From the repository root, open the [anchored example](../../../examples/designer-notes/anchored.form.json) and run it separately.
+
+```sh
+CGO_ENABLED=0 go run ./cmd/golphi-designer examples/designer-notes/anchored.form.json
+CGO_ENABLED=0 go run ./examples/designer-notes -form examples/designer-notes/anchored.form.json
+```
+
+1. Select the form. Above the canvas, enable **Изменять размер** (Allow resizing) and enter a 640×420 minimum for the original 900×600 form. Apply the properties. Leave both fields empty for the system minimum. A missing dimension, zero or a value above the original size is invalid.
+2. Select the list. Check **Слева**, **Сверху** and **Снизу** (left, top and bottom) to preserve its width. Select all four edges for the Memo. Apply each edit.
+3. Click **Минимальный размер** (Minimum size). At the same scale, the Memo shrinks from 630×470 to 370×290. Controls outside their parent are clipped and counted next to the client size. Geometry changes, insertion and deletion are unavailable in this mode.
+4. Click **Исходный размер** (Original size). Switching preserves the document and its unsaved status. The switch is hidden without an explicit minimum.
+
+Older `.form.json` files stay at version 1 until new properties are applied. The designer upgrades to version 2 without automatic downgrade. The `app.golphi.json` version stays at 1. In v2, form fields `resizable` and `minClientSize` (an object with `width` and `height`) are optional. A visual control's `anchors` array takes unique names from `left`, `top`, `right`, `bottom`. Omitting the field selects left and top. Use `[]` to remove all anchors. Only original coordinates are saved. See [geometry and events](../reference/components.md).
+
 ## Work on a project with several forms
 
 Project mode keeps a list of forms and marks the main one. Try the [main window and settings example](../../../examples/designer-project/app.golphi.json). Start the designer from the checkout root, then run the application in another terminal.

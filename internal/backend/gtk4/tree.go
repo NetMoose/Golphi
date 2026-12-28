@@ -269,7 +269,7 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 		r.Bindings = append(r.Bindings, binding)
 	}
 	// Make the complete subtree visible under the delivery fence, then ask
-	// its root GtkFixed layout manager to synchronously allocate descendants.
+	// its root client overlay to synchronously allocate descendants.
 	if c.ToAttached {
 		for _, n := range c.Nodes {
 			if err := d.Show(ids[n.ID]); err != nil {
@@ -330,7 +330,7 @@ func (tx *treeTransaction) layout() {
 	d := tx.d
 	for _, f := range d.peers {
 		if f.kind == backend.Form && f.handle == tx.form {
-			w, h := d.api.width(f.fixed), d.api.height(f.fixed)
+			w, h := d.api.width(f.client), d.api.height(f.client)
 			if w <= 0 {
 				w = int32(f.bounds.Width)
 			}
@@ -341,13 +341,13 @@ func (tx *treeTransaction) layout() {
 			// titlebar offset. Preserve that parent-assigned origin while invoking
 			// widget allocation (which also completes resize bookkeeping).
 			var bounds [4]float32
-			if d.api.computeBounds(f.fixed, f.handle, &bounds) == 0 {
+			if d.api.computeBounds(f.client, f.handle, &bounds) == 0 {
 				return
 			}
 			origin := [2]float32{bounds[0], bounds[1]}
 			transform := d.api.translate(0, &origin)
 			// gtk_widget_allocate takes ownership of the GskTransform.
-			d.api.allocate(f.fixed, w, h, -1, transform)
+			d.api.allocate(f.client, w, h, -1, transform)
 			return
 		}
 	}

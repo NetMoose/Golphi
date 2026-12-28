@@ -32,6 +32,8 @@ type ControlState struct {
 }
 
 type Config struct {
+	Resizable     bool
+	MinClientSize Bounds
 	// Input optionally supplies the logical Edit snapshot for Text. Creation
 	// preserves text but need not restore its positions and must not steal focus.
 	Input   *InputState
@@ -50,11 +52,13 @@ const (
 	CloseRequest
 	CheckedChange
 	SelectionChange
+	ClientResize
 )
 
 // Event contains Go-owned data. Change.Text is a snapshot copied before returning
 // from the native callback. CloseRequest addresses the form that received it.
 type Event struct {
+	Bounds        Bounds // ClientResize in logical units
 	Kind          EventKind
 	Peer          Peer
 	Text          string
@@ -123,4 +127,11 @@ type Driver interface {
 type WindowVisibility interface {
 	Activate(Peer) error
 	Hide(Peer) error
+}
+
+// Geometry is optional. SetBounds changes an existing child in place and
+// may be called again with the previous rectangle to roll back a failure.
+// No application callbacks may be delivered during the operation.
+type Geometry interface {
+	SetBounds(Peer, Bounds) error
 }

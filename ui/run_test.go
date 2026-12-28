@@ -51,6 +51,11 @@ func (d *runFake) Text(p backend.Peer) (string, error) {
 	d.check()
 	return d.configs[int(p)-1].Text, nil
 }
+func (d *runFake) SetBounds(p backend.Peer, b backend.Bounds) error {
+	d.check()
+	d.configs[int(p)-1].Bounds = b
+	return nil
+}
 func (d *runFake) Show(backend.Peer) error { d.check(); return nil }
 func (d *runFake) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 	d.check()
@@ -131,7 +136,7 @@ func runScenario(s string) {
 		secondary := NewForm()
 		require(secondary.runtime == nil && !secondary.started)
 		require(beforeOrder+2 == nextComponentOrder && beforeOwned+1 == len(f.owned))
-		expectPanic(func() { edit.SetBounds(0, 0, 10, 10) })
+		require(edit.SetBounds(0, 0, 10, 10) == nil && edit.bounds.Width == 10 && d.configs[2].Bounds == edit.bounds)
 		edit.SetText("first")
 		require(changes == 0 && edit.Text() == "first")
 		require(b.SetParent(nil) != nil)

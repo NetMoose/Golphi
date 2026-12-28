@@ -2,7 +2,7 @@
 
 # Golphi architecture
 
-Golphi provides its own Go component model over native Win32 and GTK4 windows and controls. The current runtime runs one main form with fixed geometry. Extended controls and visual form design are available on Linux with GTK4. The [component reference](../reference/components.md) describes the public API and its limits.
+Golphi provides its own Go component model over native Win32 and GTK4 windows and controls. Windows have a fixed size by default. On GTK4 you can enable resizing and anchor controls to parent edges. Extended controls and visual form design are available on Linux with GTK4. The [component reference](../reference/components.md) describes the public API and its limits.
 
 ## Tree and platform layer
 

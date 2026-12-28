@@ -18,9 +18,45 @@ The [runtime specification](../../../openspec/specs/native-ui-runtime/spec.md) d
 
 `Destroy()` immediately marks the component and the cascade through both relationships as destroyed. Repeated `Destroy()` calls are safe, and `Destroyed()` reports the status. Other operations on a destroyed component panic. Releasing native resources can wait until the callback exits.
 
-Before startup, use `Form.SetTitle` to set the title, `Form.SetClientSize` to set the client area, and `SetBounds` for fixed control coordinates and minimum sizes. These use integer logical units, with nonnegative coordinates and positive sizes. The native theme can enlarge a control to meet its minimum size. While running, you can prepare geometry for a detached subtree on the UI thread. A direct move between attached containers preserves focus, and a retained `Edit` peer preserves the caret and selection. Detaching preserves text, and reattaching leaves focus where it is.
+A direct move between attached containers preserves focus, and a retained `Edit` peer preserves the caret and selection. Detaching preserves text, and reattaching leaves focus where it is.
 
 The [lifecycle specification](../../../openspec/specs/component-lifecycle/spec.md) covers graph validation and recovery in detail.
+
+## Window size and anchors
+
+Use `Form.SetTitle` for the title. Set the client size without decorations using `SetClientSize(width, height int)` before `Run` or the first successful `Show`. Windows are fixed by default. On GTK4, enable `SetResizable(true)`. The optional `SetMinClientSize(width, height int)` takes two positive values within the initial size. Otherwise the system minimum applies. A theme may enlarge a control without increasing the window minimum.
+
+In a function returning `error`, the following field shrinks to 370×290 at a client size of 640×420 and returns to 630×470 at 900×600.
+
+```go
+form := ui.NewForm()
+form.SetClientSize(900, 600)
+form.SetResizable(true)
+form.SetMinClientSize(640, 420)
+
+body := ui.NewMemo(form)
+if err := body.SetParent(form); err != nil {
+    return err
+}
+if err := body.SetBounds(250, 80, 630, 470); err != nil {
+    return err
+}
+if err := body.SetAnchors(ui.AnchorLeft | ui.AnchorTop | ui.AnchorRight | ui.AnchorBottom); err != nil {
+    return err
+}
+```
+
+`SetAnchors(ui.Anchors) error` defaults to `ui.AnchorLeft | ui.AnchorTop`. One edge on an axis preserves its margin and the control size. Two edges stretch the control down to a minimum of 1. With neither edge, position and size stay fixed. Calculations use the original rectangle relative to the immediate parent. Moving a subtree preserves local coordinates and rebases its root.
+
+`SetBounds(x, y, width, height int) error` now returns an error. Update interfaces and method value types. On GTK4 both setters also work after showing the window, including while hidden. Both reset the baseline. Changing flags preserves the rectangle. Read logical coordinates with `Bounds() (x, y, width, height int)`, edges with `Anchors() ui.Anchors`, and the current size with `Form.ClientSize() (width, height int)`.
+
+Pass nonnegative coordinates and positive dimensions to setters. Invalid arguments, destroyed controls and calls off the UI thread during execution panic. Win32 supports fixed windows. Configuring resizing or a minimum on Win32 fails at startup or first show. Changing live anchors or bounds returns an error from the setter. Successful rollback preserves state. Failed rollback or layout failure during native resizing stops the application with an error.
+
+### When OnResize runs
+
+Use `SetOnResize(func())` on a `Form` or `Panel`. The first notification follows initial layout. Subsequent notifications require a size change. A handler can already read the updated child rectangles. Moving a control without resizing it or changing only its flags does not trigger a resize.
+
+The dispatcher visits pending containers depth first, parents before children and siblings in creation order. It accounts for moves during a turn. New notifications wait for the next turn, including changes to an already visited panel. The usual callback and time budgets apply. Multiple pending changes produce one call with the final size. Returning to the original size cancels the change notification. Replacing a handler redirects pending delivery. Passing `nil`, detaching or destroying the component cancels it.
 
 ## Properties and events
 

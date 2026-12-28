@@ -115,6 +115,9 @@ type preparedPeer struct {
 // prepareForm leaves bindings and logical properties untouched until every
 // presentation request succeeds. The caller owns all returned attempt peers.
 func (r *application) prepareForm(f *Form, participants []*component, attempt *[]preparedPeer) error {
+	if _, ok := r.driver.(backend.Geometry); !ok && (f.resizable || f.minimum.Width != 0) {
+		return errors.New("ui: backend does not support configurable window geometry")
+	}
 	children := make(map[*component][]*component)
 	for _, c := range participants {
 		if c.parent != nil {
@@ -124,15 +127,11 @@ func (r *application) prepareForm(f *Form, participants []*component, attempt *[
 	}
 	var create func(*component, backend.Peer) error
 	create = func(c *component, parent backend.Peer) error {
-		bounds := c.bounds
-		if bounds.Width == 0 || bounds.Height == 0 {
-			if c.form != nil {
-				bounds.Width, bounds.Height = 400, 180
-			} else {
-				bounds.Width, bounds.Height = 120, 28
-			}
+		cfg := backend.Config{Kind: c.kind, Parent: parent, Text: c.text, Bounds: c.bounds, Input: c.copySavedInput(), Control: c.controlState}
+		if c.form != nil {
+			cfg.Resizable = f.resizable
+			cfg.MinClientSize = f.minimum
 		}
-		cfg := backend.Config{Kind: c.kind, Parent: parent, Text: c.text, Bounds: bounds, Input: c.copySavedInput(), Control: c.controlState}
 		p, err := r.driver.Create(cfg)
 		if p != 0 {
 			*attempt = append(*attempt, preparedPeer{component: c, peer: p})
@@ -188,6 +187,14 @@ func (r *application) publishForm(participants []*component, attempt []preparedP
 		c.runtime = r
 	}
 	r.participants = append(r.participants, participants...)
+	for _, node := range attempt {
+		c := node.component
+		c.rebase()
+		c.laidOut = true
+		if c.kind == backend.Panel || c.form != nil {
+			r.notifyResize(c, backend.Bounds{}, true)
+		}
+	}
 }
 
 func (r *application) destroyPrepared(attempt []preparedPeer) {
@@ -229,6 +236,7 @@ func (r *application) stop() {
 	r.notifications = nil
 	for _, c := range r.participants {
 		c.cancelTextNotification()
+		r.cancelResize(c)
 	}
 }
 func (r *application) failure(p *backend.Panic) {
@@ -260,6 +268,7 @@ func (r *application) destroyPeer(c *component) {
 	r.cleanupOp("destroy", func() error { return r.driver.Destroy(p) })
 }
 func (r *application) componentDestroyed(c *component) {
+	r.cancelResize(c)
 	r.pendingDestruction = true
 	if c.parent != nil && r.peers[c] != 0 {
 		c.releaseParent = r.peers[c.parent.componentIdentity()]
@@ -280,6 +289,10 @@ func (r *application) event(e backend.Event) {
 	}
 	if p := backend.Capture(func() {
 		switch e.Kind {
+		case backend.ClientResize:
+			if c.form != nil {
+				r.resizeClient(c, e.Bounds.Width, e.Bounds.Height)
+			}
 		case backend.CloseRequest:
 			if c.form != nil {
 				_, _ = r.requestClose(c.form)
