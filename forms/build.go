@@ -10,7 +10,7 @@ import (
 
 type visualControl interface {
 	ui.Component
-	SetBounds(x, y, width, height int)
+	SetBounds(x, y, width, height int) error
 	SetParent(ui.Container) error
 }
 

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"errors"
-	"sort"
 
 	"github.com/NetMoose/Golphi/internal/backend"
 )
@@ -17,12 +16,7 @@ func (r *application) setParent(root *component, parent Container) error {
 	var visit func(*component)
 	visit = func(c *component) {
 		nodes = append(nodes, c)
-		children := make([]*component, 0, len(c.children))
-		for child := range c.children {
-			children = append(children, child)
-		}
-		sort.Slice(children, func(i, j int) bool { return children[i].order < children[j].order })
-		for _, child := range children {
+		for _, child := range orderedChildren(c) {
 			visit(child)
 		}
 	}
@@ -38,9 +32,6 @@ func (r *application) setParent(root *component, parent Container) error {
 		}
 		if i != 0 {
 			n.Parent = backend.NodeID(c.parent.componentIdentity().order)
-		}
-		if n.Bounds.Width == 0 || n.Bounds.Height == 0 {
-			n.Bounds.Width, n.Bounds.Height = 120, 28
 		}
 		change.Nodes = append(change.Nodes, n)
 	}
@@ -141,6 +132,20 @@ func (r *application) setParent(root *component, parent Container) error {
 		}
 		r.peers, r.components, r.bindingGenerations = peers, components, generations
 		r.created = created
+		root.rebase()
+		for _, c := range nodes {
+			if !change.ToAttached {
+				r.cancelResize(c)
+				continue
+			}
+			if !c.laidOut {
+				c.rebase()
+				c.laidOut = true
+			}
+			if !change.FromAttached && c.kind == backend.Panel {
+				r.notifyResize(c, backend.Bounds{}, true)
+			}
+		}
 	}, func(failure *backend.TreeFailure) {
 		r.failed = true
 		r.stop()

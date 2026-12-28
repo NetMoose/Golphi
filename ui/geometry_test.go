@@ -58,37 +58,13 @@ func TestGeometryRejectsInvalidValuesWithoutMutation(t *testing.T) {
 	}
 }
 
-func TestGeometryFrozenWhenRunStarts(t *testing.T) {
-	for _, state := range []string{"component", "owner", "parent", "ancestor"} {
-		t.Run(state, func(t *testing.T) {
-			f := NewForm()
-			parent := NewPanel(f)
-			owner := NewPanel(f)
-			c := NewButton(owner)
-			_ = c.SetParent(parent)
-			_ = parent.SetParent(f)
-			c.SetBounds(1, 2, 3, 4)
-			switch state {
-			case "component":
-				c.started = true
-			case "owner":
-				owner.started = true
-			case "ancestor":
-				f.started = true
-			case "parent":
-				parent.started = true
-			}
-			before := c.bounds
-			geometryPanic(t, func() { c.SetBounds(2, 3, 4, 5) })
-			if c.bounds != before {
-				t.Fatal("started geometry mutated")
-			}
-		})
-	}
+func TestWindowConfigurationFrozenWhenRunStarts(t *testing.T) {
 	f := NewForm()
 	f.SetClientSize(400, 300)
 	f.started = true
 	before := f.bounds
+	geometryPanic(t, func() { f.SetResizable(true) })
+	geometryPanic(t, func() { f.SetMinClientSize(40, 40) })
 	geometryPanic(t, func() { f.SetClientSize(500, 400) })
 	if f.bounds != before {
 		t.Fatal("started client size mutated")
@@ -100,9 +76,28 @@ func TestGeometryDestroyedCheckPrecedesOtherValidation(t *testing.T) {
 	c := NewLabel(f)
 	f.started, c.started = true, true
 	f.Destroy()
-	for _, call := range []func(){func() { f.SetClientSize(0, 0) }, func() { c.SetBounds(-1, -1, 0, 0) }} {
+	for _, call := range []func(){func() { f.ClientSize() }, func() { c.Bounds() }, func() { c.Anchors() }, func() { c.SetAnchors(0) }, func() { f.SetClientSize(0, 0) }, func() { c.SetBounds(-1, -1, 0, 0) }} {
 		if got := fmt.Sprint(geometryPanic(t, call)); got != "ui: operation on destroyed component" {
 			t.Fatalf("wrong first validation: %s", got)
 		}
+	}
+}
+
+func TestLayoutDefaultsAndValidation(t *testing.T) {
+	f := NewForm()
+	b := NewButton(f)
+	if w, h := f.ClientSize(); w != 400 || h != 180 || b.Anchors() != AnchorLeft|AnchorTop {
+		t.Fatal(w, h, b.Anchors())
+	}
+	if x, y, w, h := b.Bounds(); x != 0 || y != 0 || w != 120 || h != 28 {
+		t.Fatal(x, y, w, h)
+	}
+	geometryPanic(t, func() { b.SetAnchors(16) })
+	geometryPanic(t, func() { f.SetMinClientSize(0, 20) })
+	geometryPanic(t, func() { f.SetMinClientSize(401, 20) })
+	f.SetMinClientSize(200, 100)
+	geometryPanic(t, func() { f.SetClientSize(190, 150) })
+	if b.Anchors() != AnchorLeft|AnchorTop {
+		t.Fatal(b.Anchors())
 	}
 }

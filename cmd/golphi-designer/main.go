@@ -525,7 +525,7 @@ func edit(form ui.Container, x, y, width int) *ui.Edit {
 }
 
 func place(form ui.Container, c interface {
-	SetBounds(x, y, width, height int)
+	SetBounds(x, y, width, height int) error
 	SetParent(ui.Container) error
 }, x, y, width, height int) {
 	c.SetBounds(x, y, width, height)

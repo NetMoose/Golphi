@@ -28,6 +28,8 @@ type Container interface {
 }
 
 type Form struct {
+	resizable bool
+	minimum   backend.Bounds
 	component
 	onCloseQuery  func() bool
 	queryingClose bool
@@ -52,6 +54,8 @@ type Label struct{ control }
 var nextComponentOrder uint64
 
 type component struct {
+	placement
+	laidOut      bool
 	order        uint64
 	kind         backend.Kind
 	owner        Component
@@ -66,6 +70,7 @@ type component struct {
 	// Native parent at logical destruction, while the peer awaits callback-safe release.
 	releaseParent backend.Peer
 	eventState
+	resizeState
 	bounds backend.Bounds
 	// started is latched by Run before native initialization for every participant.
 	started   bool
@@ -83,6 +88,7 @@ func (c *component) componentIdentity() *component { return c }
 func NewForm() *Form {
 	guardPreparationThread()
 	f := &Form{}
+	f.bounds = backend.Bounds{Width: 400, Height: 180}
 	nextComponentOrder++
 	f.order = nextComponentOrder
 	f.kind, f.form = backend.Form, f
@@ -128,6 +134,8 @@ func (c *component) init(owner Component, kind backend.Kind) {
 	nextComponentOrder++
 	c.order = nextComponentOrder
 	c.owner, c.kind = owner, kind
+	c.bounds = backend.Bounds{Width: 120, Height: 28}
+	c.anchors = AnchorLeft | AnchorTop
 	o := owner.componentIdentity()
 	if o.owned == nil {
 		o.owned = make(map[*component]struct{})
@@ -219,6 +227,7 @@ func (c *visual) SetParent(parent Container) error {
 		delete(c.parent.componentIdentity().children, &c.component)
 	}
 	c.parent = parent
+	c.rebase()
 	if parent == nil {
 		c.cancelTextNotification()
 	}

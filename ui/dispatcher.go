@@ -16,7 +16,7 @@ const (
 // Notifications validate their generation and report whether user code ran.
 type eventDispatcher struct {
 	queue         *backend.Queue
-	notifications []func() bool
+	notifications []notification
 	depth         int
 	dispatching   bool
 	postsNext     bool
@@ -32,12 +32,12 @@ func (d *eventDispatcher) call(fn func()) {
 }
 
 func (d *eventDispatcher) enqueueEvent(fn func() bool) {
-	d.notifications = append(d.notifications, fn)
+	d.notifications = append(d.notifications, notification{run: fn})
 }
 
 func (d *eventDispatcher) popNotification() func() bool {
-	fn := d.notifications[0]
-	d.notifications[0] = nil
+	fn := d.notifications[0].run
+	d.notifications[0] = notification{}
 	d.notifications = d.notifications[1:]
 	if len(d.notifications) == 0 {
 		d.notifications = nil
@@ -98,6 +98,7 @@ func (r *application) turn() {
 				if notifications == 0 {
 					break
 				}
+				r.orderResize(notifications)
 				notifications--
 				ran = r.popNotification()()
 			}
