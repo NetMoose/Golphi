@@ -4,9 +4,13 @@
 
 The first working Linux designer delivers the milestone from the [original design](../../archive/project/design.md#161-ближайший-рубеж-mvp-с-визуальным-редактором-на-linux), from a blank form to running your own application with a handler. This scope includes editing and saving forms, the extended GTK4 palette, loading components into Go, file dialogs, and generating a Go scaffold with refreshable bindings. The [form designer guide](../guides/form-designer.md) covers the workflow and the [archive](../../archive/README.md) holds evidence from previous checks.
 
-Full E0 and the full E1 verification suite (T-01–T-09) remain planned. The [original design](../../archive/project/design.md#162-долгосрочные-этапы) records the long-term stages E0–E5 and their criteria.
-
 [Accepted decisions](#accepted-decisions-for-the-current-scope) · [Index of open questions](#index-of-open-questions)
+
+## Next milestone: a small Linux application built with the designer
+
+Build a small application in the Golphi designer, generate the Go scaffold, add handlers, and run it on the verified Linux configuration. Use the example to determine how the form and controls should respond to window resizing (Q-09) and which controls or designer operations are needed to finish the application (Q-13). The milestone requires a reproducible example with steps from editing to running the application and a testable resizing scenario.
+
+The long-term stages E0–E5 and checks T-01–T-09 remain in the [original design](../../archive/project/design.md#162-долгосрочные-этапы).
 
 ## DOC-01
 
@@ -53,30 +57,30 @@ Q-01, Q-02, and Q-11 are closed. The table records the accepted decisions for th
 
 ## Index of open questions
 
-The original IDs are preserved. The [main specifications](../../../openspec/specs) define current behavior.
+The original IDs are preserved. The [main specifications](../../../openspec/specs) define current behavior. Q-09 and Q-13 are the focus of the next milestone. The remaining questions stay open and can return to active work when a relevant use case arises.
 
 ### Platforms and distribution
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-03 | Which other Linux distributions to include in the matrix and which minimum system requirements to specify for them. Wayland support and native verification. |
-| Q-12 | Whether to add a Qt backend, how to select a backend in Auto mode, and which architectures and platforms to add. |
+| Q-03 | Which Linux configurations should join Mint 22.3 / amd64 / X11 in the support matrix? Define minimum system requirements and run native acceptance checks for each addition. Wayland support requires separate verification. |
+| Q-12 | Which use cases require a new backend, platform, or architecture? Revisit Qt and automatic backend selection when a use case requires such an extension. |
 
 ### Startup, errors, and events
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-04 | UI thread, readiness, and repeat-run policy beyond the MVP, including post-exit state. The final Post receiver, rejection types, waiting for results, individual task cancellation, an API for owned tasks, queue capacity, overload, and fairness. |
-| Q-05 | Constructor, materialization, and setter errors outside the accepted scope. Public error types and diagnostic access, stack representation, aggregation and ordering, and how callers distinguish recoverable from fatal `SetParent` outcomes. Dependent cleanup order, identification of dependencies, retries, unreleased resources, hangs, timeouts, and interruption. Standalone Destroy failures and internal failures outside the accepted cases. Which operations to allow after a fatal SetParent before callback exit, and how to handle a subsequent panic in that callback. |
-| Q-06 | Signatures for additional events, distinguishing changes from code and user input, mutual component updates, relative ordering of Post, native events, and OnChange, fairness, diagnostics for endless updates, and unspecified combinations, including notifications on normal shutdown beyond the MVP. |
+| Q-04 | Which use cases need more than the current startup, UI thread, and package-level Post contracts? Use those cases to refine readiness, post-exit state and repeat Run, the Post receiver and rejection types, results, individual cancellation, owned tasks, queue capacity, overload, and fairness. |
+| Q-05 | What diagnostics do callers need for construction, materialization, setter, SetParent, and standalone Destroy failures? Public error types, diagnostic access, stack representation, error aggregation and ordering, and the distinction between recoverable and fatal SetParent outcomes remain open. Use concrete cases to refine dependent cleanup order and dependency identification, retries, unreleased resources, hangs, timeouts and interruption, other internal failures, and behavior after a fatal SetParent until callback exit, including a subsequent panic. |
+| Q-06 | Which events and details about the source of a change do new controls need? Use concrete cases to refine signatures, mutual component updates, relative ordering of Post, native events and OnChange, fairness, diagnostics for notification cycles, and unspecified combinations, including notifications on normal shutdown beyond the accepted contract. |
 
 ### Components, windows, and layout
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-07 | The exact `Hide` result, calls on other forms from `OnCloseQuery`, and cleanup diagnostics when only a secondary form closes. |
-| Q-08 | Final signatures for creating Application and assigning the main form, general modality, nested loops, and an API for awaiting modal results. [Open design questions](../../../openspec/changes/archive/2026-12-05-implement-modeless-forms/design.md#open-questions) |
-| Q-09 | Final layout API, resizing and geometry for attached controls, and runtime DPI changes. Preserving the caret and selection when recreating Edit, including direct moves and detach/reattach, a public API for these positions, and further SetText guarantees for attached fields. |
+| Q-07 | Which operations on other forms are valid inside OnCloseQuery, and how should cleanup failures be reported when only a secondary form closes? Hide currently has the signature `Hide() error`. Its final result contract remains open. |
+| Q-08 | How should an application open a custom modal form, which windows should it block, and how should the caller receive the result? Consider nested loops when choosing the modality API. Revisit the final signatures for creating Application and assigning the main form when the current API limits a concrete use case. [Open design questions](../../../openspec/changes/archive/2026-12-05-implement-modeless-forms/design.md#open-questions) |
+| Q-09 | How should the form and its controls respond to resizing in the next Linux example? Use the example to determine the layout and geometry rules needed for attached controls. Runtime DPI changes, caret and selection when recreating Edit, including direct moves and detach/reattach, public access to these positions, and further SetText guarantees remain separate open questions. |
 
 Shutdown, destruction, and transfer rules for the single-form tree are accepted. Changing or omitting `Owner` and transferring components between forms or applications are deferred until the tree model expands. The archived register retains questions about cycle checks in the expanded model, attachment to a container that has yet to be displayed, cascade order, and general native-object lifecycle and rollback guarantees. [Dynamic tree scope](../../../openspec/changes/archive/2026-11-20-implement-dynamic-component-tree/design.md#open-questions) · [Original register](../../archive/project/design.md#17-открытые-вопросы)
 
@@ -84,8 +88,8 @@ Shutdown, destruction, and transfer rules for the single-form tree are accepted.
 
 | ID | What remains to decide |
 | --- | --- |
-| Q-10 | Long-term form format contract, backward compatibility, and migrations. |
-| Q-13 | Final designer scope and an API for third-party components. Extending the designer to Windows and other platforms, preview fidelity, undo and redo, and further improvements. |
-| Q-14 | Accessibility, IME, localization, and native integration quality criteria. |
+| Q-10 | What guarantees should existing `.form.json` and `app.golphi.json` files have across Golphi and designer upgrades? Define backward compatibility and migration rules when the first incompatible format change is needed. |
+| Q-13 | Which controls or designer operations are needed to build the small Linux application in the next milestone? The final designer scope, an API for third-party components, preview fidelity, undo and redo, and porting the designer to Windows and other platforms remain open. |
+| Q-14 | What testable requirements do supported applications need for accessibility, IME, and localization? Define native integration quality criteria for each of these areas. |
 
 The historical open-question lists remain available in the archives for [destruction and events](../../../openspec/changes/archive/2026-10-27-define-destruction-and-event-failure-contract/design.md#open-questions), [Post](../../../openspec/changes/archive/2026-10-27-define-post-dispatch-contract/design.md#open-questions), [cleanup](../../../openspec/changes/archive/2026-10-27-define-cleanup-failure-contract/design.md#open-questions), and the [dynamic tree](../../../openspec/changes/archive/2026-11-20-implement-dynamic-component-tree/design.md#open-questions).
