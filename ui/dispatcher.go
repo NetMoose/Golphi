@@ -11,6 +11,8 @@ type eventDispatcher struct {
 	dispatching   bool
 }
 
+func (d *eventDispatcher) inCallback() bool { return d.depth != 0 }
+
 func (d *eventDispatcher) call(fn func()) {
 	d.depth++
 	defer func() { d.depth-- }()

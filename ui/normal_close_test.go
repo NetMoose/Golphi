@@ -56,7 +56,7 @@ func normalCloseScenario() {
 	b.SetOnClick(func() {
 		clicks++
 		e.SetText("first")
-		require(changes == 1 && e.pending)
+		require(changes == 0 && e.pending)
 		require(Post(func() { panic("canceled task ran") }) == nil)
 		d.cb.Event(backend.Event{Kind: backend.CloseRequest, Peer: 1})
 		require(!e.pending && !e.baseValid)
@@ -66,7 +66,7 @@ func normalCloseScenario() {
 		d.resumed = true
 	})
 	require(f.Run() == nil)
-	require(clicks == 1 && changes == 1 && d.destroyed == 3 && d.closed)
+	require(clicks == 1 && changes == 0 && d.destroyed == 3 && d.closed)
 	require(!f.Destroyed() && f.runtime == nil && e.runtime == nil)
 	require(Post(func() { panic("post after Run") }) != nil)
 }

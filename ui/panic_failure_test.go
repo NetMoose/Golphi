@@ -90,7 +90,7 @@ func panicFailureScenario(source string, cleanup bool) {
 	edit.SetOnChange(func() { changes++; edit.SetText("pending repeat") })
 	crash := func() {
 		edit.SetText("first")
-		require(changes == 1 && edit.pending)
+		require(changes == 0 && edit.pending)
 		require(Post(func() { tasks++ }) == nil)
 		if source == "destroyed-post" {
 			sibling.Destroy()
@@ -137,7 +137,7 @@ func panicFailureScenario(source string, cleanup bool) {
 		require(second.panic.Value == cleanupValue && second.phase == "destroy")
 		require(strings.Contains(string(second.panic.Stack), "panicFailureDriver).Destroy"))
 	}
-	require(tasks == 0 && changes == 1)
+	require(tasks == 0 && changes == 0)
 	if source == "handler" {
 		require(clicks == 1)
 	} else {

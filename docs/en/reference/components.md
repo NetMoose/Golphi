@@ -24,7 +24,16 @@ The [lifecycle specification](../../../openspec/specs/component-lifecycle/spec.m
 
 ## Properties and events
 
-`Button.SetOnClick(func())` and `SetOnChange(func())` each set one replaceable handler. Passing `nil` disables the event. `Edit` and `Memo` use `Text()` and `SetText(string)`. Preparing a subtree and creating its native controls are silent. On an effective text change, the handler sees the new text. Further text changes from the current `OnChange` are coalesced and delivered later without recursion. Disabling the handler, detachment, destruction, and shutdown cancel pending text notifications. A direct move between attached containers preserves them.
+`Button.SetOnClick(func())` and `SetOnChange(func())` each set one replaceable handler. Passing `nil` disables the event. `Edit` and `Memo` use `Text()` and `SetText(string)`. Preparing a subtree and creating its native controls are silent. On an effective text change, the handler sees the new text. Outside application callbacks, an initial text change calls an installed `OnChange` synchronously when no notification is pending. Inside any handler, dialog completion or `Post` function, text changes immediately. Each field coalesces changes until delivery after the outer callback returns. Returning to the original text suppresses the notification. A replacement handler receives any pending notification. Disabling the handler, detachment, destruction, and shutdown cancel pending text notifications. A direct move between attached containers preserves them.
+
+When migrating code that relied on a nested handler, read the new value directly. A subsequent `Post` does not guarantee delivery of `OnChange`.
+
+```go
+button.SetOnClick(func() {
+    name.SetText("Ada")
+    greeting.SetText("Hello, " + name.Text())
+})
+```
 
 Read the state of a `CheckBox` with `Checked()` and the selection of a `ComboBox` or `ListBox` with `SelectedIndex()`. `-1` means no selection. Indices start at zero and labels can repeat. `SetItems` replaces the items and clears the selection, and `SetSelectedIndex` returns an error for an invalid index. Use `SetChecked`, `SetItems`, and `SetSelectedIndex` before startup or while detached. On these three controls, `SetOnChange` reports a user change to the value.
 

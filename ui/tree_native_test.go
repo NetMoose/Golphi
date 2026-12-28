@@ -47,102 +47,109 @@ func nativeTreeScenario() {
 	var app *application
 	ac, bc := 0, 0
 	phase := "move"
+	var reattach, destroy func()
+	moveDelivered := func() {
+		if ac == 2 && bc == 2 {
+			d.afterDispatch = reattach
+		}
+	}
 	a.SetOnChange(func() {
 		ac++
 		if phase == "move" && ac == 1 {
 			a.SetText("pending-a")
 		}
+		moveDelivered()
 	})
 	b.SetOnChange(func() {
 		bc++
 		if phase == "move" && bc == 1 {
 			b.SetText("pending-b")
 		}
+		moveDelivered()
 	})
 	d.start = func() {
 		app = f.runtime.(*application)
-		require(Post(func() {
-			// First dynamic materialization must publish the entire nested subtree.
-			if err := root.SetParent(left); err != nil {
-				panic(fmt.Sprintf("dynamic attach: %v", err))
+		// First dynamic materialization must publish the entire nested subtree.
+		if err := root.SetParent(left); err != nil {
+			panic(fmt.Sprintf("dynamic attach: %v", err))
+		}
+		require(ac == 0 && bc == 0)
+		ap, bp := app.peers[&a.component], app.peers[&b.component]
+		require(ap != 0 && bp != 0 && app.peers[&inner.component] != 0)
+		a.SetText("first-a")
+		b.SetText("first-b")
+		require(ac == 1 && bc == 1 && a.pending && b.pending)
+		abase, bbase, ag, bg := a.base, b.base, a.generation, b.generation
+		require(root.SetParent(right) == nil)
+		require(a.pending && b.pending && a.base == abase && b.base == bbase && a.generation == ag && b.generation == bg)
+		require(ac == 1 && bc == 1)
+		readMovedText := func() {
+			for _, edit := range []*Edit{a, b} {
+				actual, err := d.Driver.Text(app.peers[&edit.component])
+				require(err == nil && actual == edit.Text())
 			}
-			require(ac == 0 && bc == 0)
-			ap, bp := app.peers[&a.component], app.peers[&b.component]
-			require(ap != 0 && bp != 0 && app.peers[&inner.component] != 0)
-			a.SetText("first-a")
-			b.SetText("first-b")
-			require(ac == 1 && bc == 1 && a.pending && b.pending)
-			abase, bbase, ag, bg := a.base, b.base, a.generation, b.generation
-			require(root.SetParent(right) == nil)
-			require(a.pending && b.pending && a.base == abase && b.base == bbase && a.generation == ag && b.generation == bg)
-			require(ac == 1 && bc == 1)
-			readMovedText := func() {
-				for _, edit := range []*Edit{a, b} {
-					actual, err := d.Driver.Text(app.peers[&edit.component])
-					require(err == nil && actual == edit.Text())
-				}
-			}
+		}
+		readMovedText()
+		reattach = func() {
+			require(ac == 2 && bc == 2 && a.Text() == "pending-a" && b.Text() == "pending-b")
 			readMovedText()
-			require(Post(func() {
-				require(ac == 2 && bc == 2 && a.Text() == "pending-a" && b.Text() == "pending-b")
-				readMovedText()
-				phase = "reattach"
+			phase = "reattach"
+			a.SetOnChange(func() {
+				ac++
+				if ac == 4 {
+					d.afterDispatch = destroy
+					return
+				}
+				require(d.callbackDepth > 0)
+				old := app.peers[&a.component]
+				epoch := app.bindingGenerations[old]
+				a.SetText("cancel-this")
+				require(root.SetParent(nil) == nil)
+				require(!a.pending && !a.baseValid && !b.pending && !b.baseValid)
+				// Deliberately injected old event: actual retired native handles are never touched.
+				d.inject(backend.Event{Kind: backend.Change, Peer: old, Generation: epoch, Text: "stale-detached"})
+				require(a.Text() == "cancel-this" && ac == 3)
+				a.SetText("Б 🙂")
+				require(root.SetParent(left) == nil && ac == 3 && bc == 2)
+				d.inject(backend.Event{Kind: backend.Change, Peer: old, Generation: epoch, Text: "stale-reattached"})
+				require(a.Text() == "Б 🙂" && ac == 3)
+				// New comparison interval: original callback input A must not cancel this.
+				a.SetText("A")
+			})
+			require(d.Driver.SetText(app.peers[&a.component], "A") == nil)
+			require(ac == 3 && a.pending && d.callbackDepth == 0)
+			destroy = func() {
+				require(ac == 4 && bc == 2 && a.Text() == "A")
+				actual, err := d.Driver.Text(app.peers[&a.component])
+				require(err == nil && actual == "A")
+				// Ownership and visual-parent subtrees overlap. Destruction inside a real
+				// native Change callback must stay logical until that callback unwinds.
+				outer := NewPanel(f)
+				require(outer.SetParent(f) == nil && root.SetParent(outer) == nil)
+				live := []backend.Peer{app.peers[&outer.component], app.peers[&root.component], app.peers[&inner.component], app.peers[&a.component], app.peers[&b.component]}
 				a.SetOnChange(func() {
-					ac++
-					if ac != 3 {
-						return
-					}
 					require(d.callbackDepth > 0)
-					old := app.peers[&a.component]
-					epoch := app.bindingGenerations[old]
-					a.SetText("cancel-this")
-					require(root.SetParent(nil) == nil)
-					require(!a.pending && !a.baseValid && !b.pending && !b.baseValid)
-					// Deliberately injected old event: actual retired native handles are never touched.
-					d.inject(backend.Event{Kind: backend.Change, Peer: old, Generation: epoch, Text: "stale-detached"})
-					require(a.Text() == "cancel-this" && ac == 3)
-					a.SetText("Б 🙂")
-					require(root.SetParent(left) == nil && ac == 3 && bc == 2)
-					d.inject(backend.Event{Kind: backend.Change, Peer: old, Generation: epoch, Text: "stale-reattached"})
-					require(a.Text() == "Б 🙂" && ac == 3)
-					// New comparison interval: original callback input A must not cancel this.
-					a.SetText("A")
+					outer.Destroy()
+					root.Destroy()
+					inner.Destroy()
+					a.Destroy()
+					require(root.Destroyed() && inner.Destroyed() && a.Destroyed() && b.Destroyed())
+					for _, p := range live {
+						require(!d.destroyed[p])
+					}
 				})
-				require(d.Driver.SetText(app.peers[&a.component], "A") == nil)
-				require(ac == 3 && a.pending)
-				require(Post(func() {
-					require(ac == 4 && bc == 2 && a.Text() == "A")
-					actual, err := d.Driver.Text(app.peers[&a.component])
-					require(err == nil && actual == "A")
-					// Ownership and visual-parent subtrees overlap. Destruction inside a real
-					// native Change callback must stay logical until that callback unwinds.
-					outer := NewPanel(f)
-					require(outer.SetParent(f) == nil && root.SetParent(outer) == nil)
-					live := []backend.Peer{app.peers[&outer.component], app.peers[&root.component], app.peers[&inner.component], app.peers[&a.component], app.peers[&b.component]}
-					a.SetOnChange(func() {
-						require(d.callbackDepth > 0)
-						outer.Destroy()
-						root.Destroy()
-						inner.Destroy()
-						a.Destroy()
-						require(root.Destroyed() && inner.Destroyed() && a.Destroyed() && b.Destroyed())
+				require(d.Driver.SetText(app.peers[&a.component], "destroy") == nil)
+				go func() {
+					time.Sleep(100 * time.Millisecond)
+					require(Post(func() {
 						for _, p := range live {
-							require(!d.destroyed[p])
+							require(d.destroyCalls[p] == 1)
 						}
-					})
-					require(d.Driver.SetText(app.peers[&a.component], "destroy") == nil)
-					go func() {
-						time.Sleep(100 * time.Millisecond)
-						require(Post(func() {
-							for _, p := range live {
-								require(d.destroyCalls[p] == 1)
-							}
-							f.Destroy()
-						}) == nil)
-					}()
-				}) == nil)
-			}) == nil)
-		}) == nil)
+						f.Destroy()
+					}) == nil)
+				}()
+			}
+		}
 	}
 	if err := f.Run(); err != nil {
 		panic(fmt.Sprintf("native tree Run: %v", err))
@@ -198,7 +205,7 @@ func nativePendingChild(mode string) {
 		require(len(d.destroyCalls) == 0)
 	})
 	d.start = func() {
-		require(Post(func() {
+		d.afterDispatch = func() {
 			if mode == "move" {
 				panel := NewPanel(f)
 				require(panel.SetParent(f) == nil)
@@ -210,7 +217,7 @@ func nativePendingChild(mode string) {
 			require(calls == 1 && child.Destroyed() && ancestor.Destroyed())
 			// Close in the same outer turn; backend retirement may precede core cleanup.
 			f.Destroy()
-		}) == nil)
+		}
 	}
 	if err := f.Run(); err != nil {
 		panic(err)

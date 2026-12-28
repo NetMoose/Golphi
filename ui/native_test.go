@@ -26,6 +26,8 @@ func init() {
 type nativeObserver struct {
 	backend.Driver
 	start           func()
+	afterDispatch   func()
+	passes          int
 	callbackDepth   int
 	changes, closes int
 	destroyed       map[backend.Peer]bool
@@ -61,7 +63,17 @@ func (d *nativeObserver) Destroy(p backend.Peer) error {
 func (d *nativeObserver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 	require(uithread.IsUI())
 	d.start()
-	return d.Driver.Run(dispatch)
+	return d.Driver.Run(func() *backend.Panic {
+		d.passes++
+		p := dispatch()
+		// Drive native operations outside application callbacks. A driver
+		// signal here enters the same boundary as one from the OS.
+		if next := d.afterDispatch; p == nil && next != nil {
+			d.afterDispatch = nil
+			next()
+		}
+		return p
+	})
 }
 
 func nativeCoreScenario(wmClose bool) {
@@ -94,69 +106,70 @@ func nativeCoreScenario(wmClose bool) {
 			require(Post(func() {
 				require(uithread.IsUI())
 				e.SetText("Изменено 🙂")
-				require(changes == 1 && d.changes > 0)
+				require(changes == 0 && e.Text() == "Изменено 🙂" && d.changes > 0)
 				actual, err := d.Driver.Text(editPeer)
 				require(err == nil && actual == e.Text())
 				e.SetText(actual)
-				require(changes == 1)
+				require(changes == 0)
 				// Exercise native normalization/readback without baking in a platform limit.
 				e.SetText(strings.Repeat("x", 70000))
 				actual, err = d.Driver.Text(editPeer)
-				require(err == nil && actual == e.Text() && changes == 2)
+				require(err == nil && actual == e.Text() && changes == 0)
 				fmt.Printf("native readback: requested=70000 actual=%d\n", len(actual))
 				if len(actual) < 70000 {
 					e.SetText(strings.Repeat("x", 70001))
-					require(changes == 2 && e.Text() == actual)
+					require(changes == 0 && e.Text() == actual)
 				}
-				count := 0
 				e.SetOnChange(func() {
-					count++
-					if count == 1 {
+					changes++
+					switch changes {
+					case 1:
+						require(e.Text() == "begin")
 						e.SetText("intermediate")
 						e.SetText("final")
+						require(changes == 1 && e.Text() == "final")
+					case 2:
+						require(e.Text() == "final")
+						e.SetText("canceled")
+						e.SetOnChange(nil)
+						e.SetOnChange(func() { panic("canceled notification") })
+						d.afterDispatch = func() {
+							// Native Change enters the handler directly: Destroy must be logical
+							// immediately, while the peer survives until the native callback returns.
+							dead.SetOnChange(func() {
+								require(d.callbackDepth > 0)
+								dead.Destroy()
+								require(dead.Destroyed() && !d.destroyed[deadPeer])
+								expectPanic(func() { dead.Text() })
+							})
+							require(d.Driver.SetText(deadPeer, "native change") == nil)
+							require(dead.Destroyed())
+							// Delay verification to another native dispatch, after deferred release.
+							go func() {
+								time.Sleep(150 * time.Millisecond)
+								require(Post(func() {
+									require(d.destroyed[deadPeer])
+									if wmClose {
+										go func() {
+											out, err := exec.Command("wmctrl", "-F", "-c", title).CombinedOutput()
+											if err != nil {
+												panic(fmt.Sprintf("wmctrl: %v %s", err, out))
+											}
+										}()
+									} else {
+										f.Destroy()
+										require(f.Destroyed() && e.Destroyed())
+									}
+									close(done)
+								}) == nil)
+							}()
+						}
+					default:
+						panic("duplicate notification")
 					}
 				})
 				e.SetText("begin")
-				require(count == 1)
-				require(Post(func() {
-					require(count == 2 && e.Text() == "final")
-					e.SetOnChange(func() { count++; e.SetText("canceled") })
-					e.SetText("trigger")
-					e.SetOnChange(nil)
-					e.SetOnChange(func() { count++ })
-					require(Post(func() {
-						require(count == 3)
-						// Native Change enters the handler directly: Destroy must be logical
-						// immediately, while the peer survives until the native callback returns.
-						dead.SetOnChange(func() {
-							require(d.callbackDepth > 0)
-							dead.Destroy()
-							require(dead.Destroyed() && !d.destroyed[deadPeer])
-							expectPanic(func() { dead.Text() })
-						})
-						require(d.Driver.SetText(deadPeer, "native change") == nil)
-						require(dead.Destroyed())
-						// Delay verification to another native dispatch, after deferred release.
-						go func() {
-							time.Sleep(150 * time.Millisecond)
-							require(Post(func() {
-								require(d.destroyed[deadPeer])
-								if wmClose {
-									go func() {
-										out, err := exec.Command("wmctrl", "-F", "-c", title).CombinedOutput()
-										if err != nil {
-											panic(fmt.Sprintf("wmctrl: %v %s", err, out))
-										}
-									}()
-								} else {
-									f.Destroy()
-									require(f.Destroyed() && e.Destroyed())
-								}
-								close(done)
-							}) == nil)
-						}()
-					}) == nil)
-				}) == nil)
+				require(changes == 0 && e.Text() == "begin")
 			}) == nil)
 		}()
 	}
@@ -169,7 +182,7 @@ func nativeCoreScenario(wmClose bool) {
 	for _, calls := range d.destroyCalls {
 		require(calls == 1)
 	}
-	require(dead.Destroyed())
+	require(dead.Destroyed() && changes == 2)
 	if wmClose {
 		require(!f.Destroyed() && !e.Destroyed())
 		f.Destroy()

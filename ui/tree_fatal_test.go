@@ -102,7 +102,7 @@ func init() {
 				d.cb.Event(backend.Event{Kind: backend.Click, Peer: triggerPeer})
 				d.cb.Event(backend.Event{Kind: backend.Change, Peer: pendingPeer, Text: "late-change"})
 				require(d.dispatch() == nil)
-				require(clicks == 1 && changes == 1 && tasks.Load() == 0)
+				require(clicks == 1 && changes == 0 && tasks.Load() == 0)
 			}
 			trigger.SetOnClick(func() {
 				clicks++

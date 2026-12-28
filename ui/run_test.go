@@ -133,7 +133,7 @@ func runScenario(s string) {
 		require(beforeOrder+2 == nextComponentOrder && beforeOwned+1 == len(f.owned))
 		expectPanic(func() { edit.SetBounds(0, 0, 10, 10) })
 		edit.SetText("first")
-		require(changes == 1)
+		require(changes == 0 && edit.Text() == "first")
 		require(b.SetParent(nil) != nil)
 		require(b.Parent() == f)
 		b.Destroy()
@@ -146,6 +146,7 @@ func runScenario(s string) {
 		d.cb.Event(backend.Event{Kind: backend.Click, Peer: 2})
 		d.inside = false
 		require(events == 1)
+		require(f.runtime.(*application).dispatch() == nil)
 	}
 	err := f.Run()
 	require((err != nil) == (s == "failure"))
