@@ -28,8 +28,8 @@
 
 ## 5. Итоговая интеграция
 
-- [ ] 5.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./..., CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./..., openspec validate implement-notes-example --strict и git diff --check develop...HEAD. Проверить итоговый diff и зафиксировать результаты отдельно от нативных проверок.
-- [ ] 5.2 В каталоге examples/notes выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./... и CGO_ENABLED=0 go build ./... . Обновить привязки в дизайнере, сверить main.go побайтно и повторить все три команды из того же каталога. Записать результаты отдельно от корневых проверок.
+- [x] 5.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./..., CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./..., openspec validate implement-notes-example --strict и git diff --check develop...HEAD. Проверить итоговый diff и зафиксировать результаты отдельно от нативных проверок.
+- [x] 5.2 В каталоге examples/notes выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./... и CGO_ENABLED=0 go build ./... . Обновить привязки в дизайнере, сверить main.go побайтно и повторить все три команды из того же каталога. Записать результаты отдельно от корневых проверок.
 - [ ] 5.3 Проверить отмеченные задачи и состав коммитов, отправить ветку, открыть PR в develop и сверить базу и ссылку.
 
 ## Workflow follow-up
