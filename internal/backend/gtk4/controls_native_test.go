@@ -104,6 +104,15 @@ func TestNativeExtendedControls(t *testing.T) {
 		if got := d.readSelection(list); got != nodes[3].Control.SelectedIndex {
 			t.Fatalf("ListBox selected = %d, want %d", got, nodes[3].Control.SelectedIndex)
 		}
+		for i, want := range nodes[3].Control.Items {
+			row := d.api.listRow(list.content, int32(i))
+			if row == 0 || d.api.getLabel(d.api.listRowChild(row)) != want {
+				t.Fatalf("ListBox missing or incorrect row %d, want %q", i, want)
+			}
+		}
+		if d.api.listRow(list.content, int32(len(nodes[3].Control.Items))) != 0 {
+			t.Fatal("extra ListBox rows")
+		}
 		if got, err := d.Text(nodes[4].Peer); err != nil || got != nodes[4].Text {
 			t.Fatalf("Memo text = %q, err = %v, want %q", got, err, nodes[4].Text)
 		}
@@ -114,6 +123,56 @@ func TestNativeExtendedControls(t *testing.T) {
 		t.Fatal("initial values delivered notifications", events)
 	}
 	check, combo, list, memo := d.peers[nodes[1].Peer], d.peers[nodes[2].Peer], d.peers[nodes[3].Peer], d.peers[nodes[4].Peer]
+	for _, focus := range []*peer{d.peers[nodes[5].Peer], list} {
+		target := focus.handle
+		if focus == list {
+			target = d.api.listSelected(list.content)
+		}
+		if d.api.grabFocus(target) == 0 {
+			t.Fatal("focus fixture failed")
+		}
+		for _, state := range []backend.ControlState{
+			{Items: []string{"один"}, SelectedIndex: -1},
+			{SelectedIndex: -1},
+			{Items: []string{"a", "b", "b"}, SelectedIndex: 2},
+			{Items: []string{"a", "b", "b"}, SelectedIndex: 1},
+		} {
+			if err := d.UpdateListBox(nodes[3].Peer, state); err != nil {
+				t.Fatal(err)
+			}
+			nodes[3].Control = state
+			d.api.iteration(d.context, 0)
+			assertState()
+			if !d.descendant(d.api.windowFocus(d.peers[form].handle), focus.handle) {
+				t.Fatalf("lost %v focus after %+v", focus.kind, state)
+			}
+		}
+	}
+	for _, invalid := range []backend.ControlState{
+		{Items: []string{"only"}, SelectedIndex: 1},
+		{Items: []string{"bad\x00"}, SelectedIndex: 0},
+	} {
+		if d.UpdateListBox(nodes[3].Peer, invalid) == nil {
+			t.Fatal("invalid update succeeded")
+		}
+		assertState()
+	}
+	newLabel := d.api.labelNew
+	d.api.labelNew = func(text string) uintptr {
+		if text == "fail" {
+			return 0
+		}
+		return newLabel(text)
+	}
+	err := d.UpdateListBox(nodes[3].Peer, backend.ControlState{Items: []string{"x", "y", "z", "extra", "fail"}, SelectedIndex: 4})
+	d.api.labelNew = newLabel
+	if err == nil {
+		t.Fatal("failed label allocation accepted")
+	}
+	assertState()
+	if len(events) != 0 {
+		t.Fatal("programmatic update delivered notifications", events)
+	}
 	d.api.checkSet(check.handle, 0)
 	d.api.dropDownSet(combo.handle, 0)
 	d.api.listSelect(list.content, d.api.listRow(list.content, 0))
@@ -190,6 +249,23 @@ func TestNativeExtendedControls(t *testing.T) {
 		} else {
 			destination = right
 		}
+	}
+	list = d.peers[nodes[3].Peer]
+	if d.api.grabFocus(d.api.listSelected(list.content)) == 0 {
+		t.Fatal("cannot focus list")
+	}
+	// Focus must not implicitly select row zero when a peer is recreated.
+	for _, items := range [][]string{nodes[3].Control.Items, nil} {
+		nodes[3].Control = backend.ControlState{Items: items, SelectedIndex: -1}
+		if err := d.UpdateListBox(nodes[3].Peer, nodes[3].Control); err != nil {
+			t.Fatal(err)
+		}
+		apply(true, true, destination)
+		assertState()
+		if !d.descendant(d.api.windowFocus(d.peers[form].handle), d.peers[nodes[3].Peer].handle) {
+			t.Fatalf("list lost focus during move with %d items", len(items))
+		}
+		destination = form
 	}
 	if len(events) != 0 {
 		t.Fatal("direct moves delivered notifications", events)
