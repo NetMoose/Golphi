@@ -23,7 +23,7 @@
 ## 4. Итоговая интеграция
 
 - [x] 4.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./..., CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./..., openspec validate implement-dynamic-listbox --strict и git diff --check develop...HEAD. Проверить итоговый diff и зафиксировать результаты отдельно от нативных проверок.
-- [ ] 4.2 Проверить отмеченные задачи и состав коммитов, отправить ветку, открыть PR в develop и сверить базу и ссылку.
+- [x] 4.2 Проверить отмеченные задачи и состав коммитов, отправить ветку, открыть PR в develop и сверить базу и ссылку.
 
 ## Workflow follow-up
 
