@@ -13,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/NetMoose/Golphi/forms"
+	"github.com/NetMoose/Golphi/internal/backend"
 	"github.com/NetMoose/Golphi/internal/designerproject"
+	"github.com/NetMoose/Golphi/internal/layout"
 )
 
 const (
@@ -22,6 +24,7 @@ const (
 )
 
 type editor struct {
+	minimum   bool
 	doc       *forms.Document
 	selected  string
 	view      viewport
@@ -50,10 +53,11 @@ type shape struct {
 }
 
 func newDocument() *forms.Document {
-	return &forms.Document{Version: forms.CurrentVersion, Title: "Новая форма", Width: 480, Height: 320}
+	return &forms.Document{Version: 1, Title: "Новая форма", Width: 480, Height: 320}
 }
 
 func (e *editor) setDocument(doc *forms.Document) {
+	e.minimum = false
 	e.doc = doc
 	e.selected = ""
 	e.view = viewport{}
@@ -305,12 +309,19 @@ func (v viewport) rect(r image.Rectangle) image.Rectangle {
 	return image.Rectangle{Min: v.toScreen(r.Min), Max: v.toScreen(r.Max)}
 }
 
+func (e *editor) client() image.Point {
+	if m := e.doc.MinClientSize; e.minimum && m != nil {
+		return image.Pt(m.Width, m.Height)
+	}
+	return image.Pt(e.doc.Width, e.doc.Height)
+}
+
 func (e *editor) scene(width, height int) []shape {
 	pad := image.Pt(canvasPadding, canvasPadding)
 	w, h := max(width-2*pad.X, 1), max(height-2*pad.Y, 1)
 	scale := min(float64(w)/float64(e.doc.Width), float64(h)/float64(e.doc.Height), 1)
 	e.view = viewport{scale: scale, page: image.Rectangle{Min: pad}}
-	e.view.page.Max = e.view.toScreen(image.Pt(e.doc.Width, e.doc.Height))
+	e.view.page.Max = e.view.toScreen(e.client())
 	return e.shapes()
 }
 
@@ -318,28 +329,46 @@ func (e *editor) shapes() []shape {
 	if e.view.scale == 0 {
 		return nil
 	}
+	byPosition := []shape{{label: e.doc.Title, bounds: e.view.page, clip: e.view.page}}
+	e.walkLayout(func(c forms.Control, box, clip image.Rectangle) {
+		label := canvasLabel(c)
+		if !box.In(clip) {
+			label = "⚠ " + label
+		}
+		byPosition = append(byPosition, shape{id: c.ID, label: label, bounds: e.view.rect(box), clip: e.view.rect(clip)})
+	})
+	return byPosition
+}
+
+// walkLayout counts clipped controls in logical units even before the first
+// paint. An optional visitor receives the controls visible on the canvas.
+func (e *editor) walkLayout(visit func(forms.Control, image.Rectangle, image.Rectangle)) int {
 	children := make(map[string][]forms.Control)
 	for _, c := range e.doc.Controls {
 		if !forms.IsFileDialog(c.Kind) {
 			children[c.Parent] = append(children[c.Parent], c)
 		}
 	}
-	byPosition := []shape{{label: e.doc.Title, bounds: e.view.page, clip: e.view.page}}
-	var walk func(string, image.Point, image.Rectangle)
-	walk = func(parent string, origin image.Point, clip image.Rectangle) {
+	var walk func(string, image.Point, image.Rectangle, image.Point, image.Point)
+	clipped := 0
+	walk = func(parent string, origin image.Point, clip image.Rectangle, baseSize, size image.Point) {
 		for _, c := range children[parent] {
-			pos := origin.Add(image.Pt(c.X, c.Y))
-			bounds := e.view.rect(image.Rectangle{Min: pos, Max: pos.Add(image.Pt(c.Width, c.Height))})
-			visible := bounds.Intersect(clip)
-			if visible.Empty() {
-				continue
+			flags, _ := c.AnchorFlags() // the model contains only validated controls
+			r := layout.Resolve(backend.Bounds{X: c.X, Y: c.Y, Width: c.Width, Height: c.Height}, baseSize.X, baseSize.Y, size.X, size.Y, layout.Anchors(flags))
+			pos := origin.Add(image.Pt(r.X, r.Y))
+			box := image.Rectangle{Min: pos, Max: pos.Add(image.Pt(r.Width, r.Height))}
+			visible := box.Intersect(clip)
+			if box != visible {
+				clipped++
 			}
-			byPosition = append(byPosition, shape{id: c.ID, label: canvasLabel(c), bounds: bounds, clip: clip})
-			walk(c.ID, pos, visible)
+			if visit != nil && !visible.Empty() {
+				visit(c, box, clip)
+			}
+			walk(c.ID, pos, visible, image.Pt(c.Width, c.Height), box.Size())
 		}
 	}
-	walk("", image.Point{}, e.view.page)
-	return byPosition
+	walk("", image.Point{}, image.Rectangle{Max: e.client()}, image.Pt(e.doc.Width, e.doc.Height), e.client())
+	return clipped
 }
 
 func canvasLabel(c forms.Control) string {
@@ -380,6 +409,9 @@ func (e *editor) startDrag(p image.Point) {
 			continue
 		}
 		e.selected = box.id
+		if e.minimum {
+			return
+		}
 		c := e.doc.Controls[e.controlIndex(box.id)]
 		handle := image.Rectangle{Min: box.bounds.Max.Sub(image.Pt(handleSize, handleSize)), Max: box.bounds.Max}
 		e.drag = dragOperation{

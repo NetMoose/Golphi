@@ -11,6 +11,7 @@ import (
 type visualControl interface {
 	ui.Component
 	SetBounds(x, y, width, height int) error
+	SetAnchors(ui.Anchors) error
 	SetParent(ui.Container) error
 }
 
@@ -65,6 +66,34 @@ func Kinds() []string {
 	return names
 }
 
+// AnchorFlags resolves the default edges and rejects duplicate or unknown names.
+func (c Control) AnchorFlags() (ui.Anchors, error) {
+	if c.Anchors == nil {
+		return ui.AnchorLeft | ui.AnchorTop, nil
+	}
+	var flags ui.Anchors
+	for i, name := range c.Anchors {
+		var edge ui.Anchors
+		switch name {
+		case "left":
+			edge = ui.AnchorLeft
+		case "top":
+			edge = ui.AnchorTop
+		case "right":
+			edge = ui.AnchorRight
+		case "bottom":
+			edge = ui.AnchorBottom
+		default:
+			return 0, fmt.Errorf("anchors[%d]: unknown edge %q", i, name)
+		}
+		if flags&edge != 0 {
+			return 0, fmt.Errorf("anchors[%d]: duplicate edge %q", i, name)
+		}
+		flags |= edge
+	}
+	return flags, nil
+}
+
 // Build validates and builds the form without opening a native window. It
 // returns the form and an index of its controls by their document IDs. Callers
 // use the concrete control types to set handlers, then call Form.Run.
@@ -82,6 +111,10 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 	form := ui.NewForm()
 	form.SetTitle(d.Title)
 	form.SetClientSize(d.Width, d.Height)
+	form.SetResizable(d.Resizable)
+	if m := d.MinClientSize; m != nil {
+		form.SetMinClientSize(m.Width, m.Height)
+	}
 
 	// Build in document order so sibling creation order is independent of
 	// whether a parent appears before or after its children in the document.
@@ -99,7 +132,15 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 			continue
 		}
 		control := kind.new(form)
-		control.SetBounds(c.X, c.Y, c.Width, c.Height)
+		if err := control.SetBounds(c.X, c.Y, c.Width, c.Height); err != nil {
+			form.Destroy()
+			return nil, nil, fmt.Errorf("controls[%d].bounds: %w", i, err)
+		}
+		flags, _ := c.AnchorFlags() // validated above
+		if err := control.SetAnchors(flags); err != nil {
+			form.Destroy()
+			return nil, nil, fmt.Errorf("controls[%d].anchors: %w", i, err)
+		}
 		if textControl, ok := control.(interface{ SetText(string) }); ok {
 			textControl.SetText(c.Text)
 		}

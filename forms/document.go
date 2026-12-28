@@ -3,6 +3,7 @@
 package forms
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,17 +13,25 @@ import (
 	"unicode/utf8"
 )
 
-// CurrentVersion is the document version supported by this package.
-const CurrentVersion = 1
+// CurrentVersion is the newest document version supported by this package.
+const CurrentVersion = 2
+
+// ClientSize describes a logical client area without window decorations.
+type ClientSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
 
 // Document describes one form. The order of Controls is preserved when a
 // document is saved and determines the order of siblings in the loaded form.
 type Document struct {
-	Version  int       `json:"version"`
-	Title    string    `json:"title"`
-	Width    int       `json:"width"`
-	Height   int       `json:"height"`
-	Controls []Control `json:"controls"`
+	Version       int         `json:"version"`
+	Title         string      `json:"title"`
+	Width         int         `json:"width"`
+	Height        int         `json:"height"`
+	Resizable     bool        `json:"resizable,omitempty"`
+	MinClientSize *ClientSize `json:"minClientSize,omitempty"`
+	Controls      []Control   `json:"controls"`
 }
 
 // Control describes one component. For visual controls, Parent names a Panel
@@ -44,12 +53,18 @@ type Control struct {
 	Checked       *bool    `json:"checked,omitempty"`
 	Items         []string `json:"items,omitempty"`
 	SelectedIndex *int     `json:"selectedIndex,omitempty"`
-	Patterns      []string `json:"patterns,omitempty"`
+	// A nil slice means left and top. An empty array explicitly removes all anchors.
+	Anchors  []string `json:"anchors,omitzero"`
+	Patterns []string `json:"patterns,omitempty"`
 }
 
 // Read decodes and validates a single JSON form document.
 func Read(r io.Reader) (*Document, error) {
-	dec := json.NewDecoder(r)
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("read form: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var doc Document
 	if err := dec.Decode(&doc); err != nil {
@@ -60,10 +75,50 @@ func Read(r io.Reader) (*Document, error) {
 	} else if err != io.EOF {
 		return nil, fmt.Errorf("read form: %w", err)
 	}
+	if err := checkLayoutFields(data, doc.Version); err != nil {
+		return nil, err
+	}
 	if err := doc.Validate(); err != nil {
 		return nil, err
 	}
 	return &doc, nil
+}
+
+// The standard decoder silently treats null as a missing value and false as
+// the zero value. Neither should allow a v2-only field through a v1 reader.
+func checkLayoutFields(data []byte, version int) error {
+	var fields struct {
+		Resizable     json.RawMessage
+		MinClientSize json.RawMessage
+		Controls      []struct{ Anchors json.RawMessage }
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	check := func(name string, field json.RawMessage) error {
+		if field == nil {
+			return nil
+		}
+		if version == 1 {
+			return fmt.Errorf("%s: requires version 2", name)
+		}
+		if string(field) == "null" {
+			return fmt.Errorf("%s: null is not permitted", name)
+		}
+		return nil
+	}
+	if err := check("resizable", fields.Resizable); err != nil {
+		return err
+	}
+	if err := check("minClientSize", fields.MinClientSize); err != nil {
+		return err
+	}
+	for i, c := range fields.Controls {
+		if err := check("anchors", c.Anchors); err != nil {
+			return fmt.Errorf("controls[%d].%w", i, err)
+		}
+	}
+	return nil
 }
 
 // Write validates the document before writing JSON to w.
@@ -84,8 +139,8 @@ func (d *Document) Validate() error {
 	if d == nil {
 		return errors.New("form document is nil")
 	}
-	if d.Version != CurrentVersion {
-		return fmt.Errorf("version: unsupported form version %d (want %d)", d.Version, CurrentVersion)
+	if d.Version != 1 && d.Version != CurrentVersion {
+		return fmt.Errorf("version: unsupported form version %d (want 1 or %d)", d.Version, CurrentVersion)
 	}
 	if err := checkText(d.Title); err != nil {
 		return fmt.Errorf("title: %w", err)
@@ -94,6 +149,17 @@ func (d *Document) Validate() error {
 		return err
 	}
 
+	if d.Version == 1 && (d.Resizable || d.MinClientSize != nil) {
+		return errors.New("resizable and minClientSize require version 2")
+	}
+	if m := d.MinClientSize; m != nil {
+		if err := checkSize(m.Width, m.Height); err != nil {
+			return fmt.Errorf("minClientSize: %w", err)
+		}
+		if m.Width > d.Width || m.Height > d.Height {
+			return errors.New("minClientSize: exceeds initial client size")
+		}
+	}
 	ids := make(map[string]int, len(d.Controls))
 	for i, c := range d.Controls {
 		if strings.TrimSpace(c.ID) == "" {
@@ -106,6 +172,9 @@ func (d *Document) Validate() error {
 			return fmt.Errorf("controls[%d].id: duplicate %q (already used by controls[%d])", i, c.ID, previous)
 		}
 		ids[c.ID] = i
+		if d.Version == 1 && c.Anchors != nil {
+			return fmt.Errorf("controls[%d].anchors: requires version 2", i)
+		}
 		if err := c.validate(); err != nil {
 			return fmt.Errorf("controls[%d].%w", i, err)
 		}
@@ -120,6 +189,14 @@ func (c Control) validate() error {
 	def := findKind(c.Kind)
 	if def == nil {
 		return fmt.Errorf("kind: unsupported control type %q", c.Kind)
+	}
+	if c.Anchors != nil {
+		if def.newDialog != nil {
+			return fmt.Errorf("anchors: %s has no visual bounds", c.Kind)
+		}
+		if _, err := c.AnchorFlags(); err != nil {
+			return err
+		}
 	}
 	if (def.container || def.choice) && c.Text != "" {
 		return fmt.Errorf("text: %s has no text property", c.Kind)

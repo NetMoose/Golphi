@@ -70,6 +70,8 @@ func TestGenerateProjectBuildsSavedForms(t *testing.T) {
 	}
 	root, path := makeProjectFixture(t)
 	saveProjectFixture(t, root, "Settings", projectFormFixture{projectMainSource, "Home"}, projectFormFixture{projectSecondSource, "Settings"})
+	// Exercise a v2 form alongside v1 under the unchanged v1 manifest.
+	writeTestFile(t, filepath.Join(root, projectMainSource), []byte(`{"version":2,"width":400,"height":200,"resizable":true,"minClientSize":{"width":320,"height":120},"controls":[{"kind":"Button","id":"open","goName":"Open","width":120,"height":36,"anchors":["bottom","right"]}]}`))
 	original := readTestFile(t, filepath.Join(root, projectSecondSource))
 	result, err := GenerateProject(path, true)
 	if err != nil || len(result.BindingsPaths) != 2 || !result.MainCreated || !result.EmbedCreated {
@@ -85,7 +87,7 @@ func TestGenerateProjectBuildsSavedForms(t *testing.T) {
 		t.Helper()
 		writeTestFile(t, probe, fmt.Appendf(nil, `package forms
 import (
-	"reflect"
+	"github.com/NetMoose/Golphi/ui"
 	"testing"
 	"project.test/demo/internal/src_forms"
 )
@@ -99,7 +101,8 @@ func TestConstructors(t *testing.T) {
 	if home.Open.Parent() != home.Form || settings.Name.Parent() != settings.Form {
 		t.Fatal("wrong control bindings")
 	}
-	if got := reflect.ValueOf(settings.Name).Elem().FieldByName("bounds").FieldByName("X").Int(); got != %d {
+	if home.Open.Anchors()!=ui.AnchorRight|ui.AnchorBottom {t.Fatal("anchors not applied")}
+ if got,_,_,_ := settings.Name.Bounds(); got != %d {
 		t.Fatalf("saved X = %%d", got)
 	}
 	if _, err := src_forms.Files.ReadFile("settings.json"); err == nil {

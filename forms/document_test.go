@@ -75,7 +75,7 @@ func TestInvalidDocuments(t *testing.T) {
 	cases := []struct {
 		name, before, after, issue string
 	}{
-		{"version", `"version": 1`, `"version": 2`, "version"},
+		{"version", `"version": 1`, `"version": 3`, "version"},
 		{"type", `"kind":"Button"`, `"kind":"Slider"`, "controls[2].kind"},
 		{"duplicate ID", `"id":"send"`, `"id":"edit"`, "controls[2].id"},
 		{"missing parent", `"parent":"group"`, `"parent":"missing"`, "controls[0].parent"},

@@ -21,6 +21,7 @@ import (
 const defaultPath = "main.form.json"
 
 type window struct {
+	layoutInspector
 	editor
 	form, prompt                                   *ui.Form
 	app                                            *ui.Application
@@ -78,7 +79,7 @@ func run(args []string) error {
 	w.report(nil, "Выберите контрол, откройте форму или создайте проект.")
 
 	canvas := ui.NewPanel(form)
-	canvas.SetBounds(126, 62, 614, 524)
+	canvas.SetBounds(126, 140, 614, 446)
 	if err := canvas.SetParent(form); err != nil {
 		return err
 	}
@@ -126,10 +127,15 @@ func (w *window) build(form *ui.Form) {
 	}))
 	w.fileName = label(form, 536, 14, 462, "")
 	w.buildProjectPanel()
+	w.buildLayoutInspector()
 
 	label(form, 10, 63, 106, "Палитра")
 	for i, kind := range forms.Kinds() {
 		button(form, 10, 96+i*41, 106, kind, w.action(func() {
+			if w.minimum {
+				w.report(errPreview, "")
+				return
+			}
 			w.add(kind)
 			w.update(nil, "Контрол добавлен.")
 		}))
@@ -197,6 +203,10 @@ func (w *window) build(form *ui.Form) {
 			w.report(nil, "Выберите контрол для удаления.")
 			return
 		}
+		if w.minimum {
+			w.report(errPreview, "")
+			return
+		}
 		w.removeSelected()
 		w.update(nil, "Контрол удалён.")
 	}))
@@ -232,7 +242,10 @@ func (w *window) refreshInspector() error {
 	}
 	i := w.controlIndex(w.selected)
 	fileDialog := i >= 0 && forms.IsFileDialog(w.doc.Controls[i].Kind)
-	if err := w.attachGeometryEditors(!fileDialog); err != nil {
+	if err := w.refreshLayout(i, fileDialog); err != nil {
+		return err
+	}
+	if err := w.attachGeometryEditors(!fileDialog && !w.minimum); err != nil {
 		return err
 	}
 	if i >= 0 {
@@ -392,21 +405,29 @@ func (w *window) editedDocument() (*forms.Document, error) {
 	next := *w.doc
 	i := w.controlIndex(w.selected)
 	if i < 0 {
-		value, err := parseGeometry(w.geometry.Text(), 2)
-		if err != nil {
-			return nil, err
-		}
 		next.Title = w.caption.Text()
-		next.Width, next.Height = value[0], value[1]
+		if !w.minimum {
+			value, err := parseGeometry(w.geometry.Text(), 2)
+			if err != nil {
+				return nil, err
+			}
+			next.Width, next.Height = value[0], value[1]
+			if err := w.readFormLayout(&next); err != nil {
+				return nil, err
+			}
+		}
 	} else {
 		next.Controls = append([]forms.Control(nil), next.Controls...)
 		c := &next.Controls[i]
-		if !forms.IsFileDialog(c.Kind) {
+		if !w.minimum && !forms.IsFileDialog(c.Kind) {
 			value, err := parseGeometry(w.geometry.Text(), 4)
 			if err != nil {
 				return nil, err
 			}
 			c.Parent = w.parent.Text()
+			if w.readEdges(c) {
+				next.Version = forms.CurrentVersion
+			}
 			c.X, c.Y, c.Width, c.Height = value[0], value[1], value[2], value[3]
 		}
 		c.GoName = w.goName.Text()
@@ -528,7 +549,9 @@ func place(form ui.Container, c interface {
 	SetBounds(x, y, width, height int) error
 	SetParent(ui.Container) error
 }, x, y, width, height int) {
-	c.SetBounds(x, y, width, height)
+	if err := c.SetBounds(x, y, width, height); err != nil {
+		panic(err)
+	}
 	if err := c.SetParent(form); err != nil {
 		panic(err)
 	}

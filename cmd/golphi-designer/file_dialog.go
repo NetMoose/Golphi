@@ -26,6 +26,13 @@ func (w *window) saveCurrent(afterSave func()) {
 		}
 	}
 	if w.project != nil {
+		if err := w.refreshInspector(); err != nil {
+			w.report(err, "")
+			return
+		}
+		if w.surface.Scene != nil {
+			w.surface.Redraw()
+		}
 		err := w.saveProject()
 		w.report(err, "Проект и формы сохранены.")
 		if err == nil && afterSave != nil {
