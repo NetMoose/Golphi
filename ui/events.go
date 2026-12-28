@@ -12,7 +12,8 @@ import (
 // The runtime installs this adapter only after native peers are initialized.
 type eventRuntime interface {
 	eventsRunning() bool
-	enqueueEvent(func())
+	enqueueEvent(func() bool)
+	call(func())
 	syncText(*component, string) string
 }
 
@@ -96,7 +97,7 @@ func (c *component) deliverText() {
 	c.base, c.baseValid = c.text, true
 	c.delivering = true
 	defer func() { c.delivering = false }()
-	c.onChange()
+	c.runtime.call(c.onChange)
 	if !c.eventsEnabled() || c.onChange == nil {
 		c.cancelTextNotification()
 		return
@@ -107,16 +108,17 @@ func (c *component) deliverText() {
 	}
 	c.pending = true
 	generation := c.generation
-	c.runtime.enqueueEvent(func() {
+	c.runtime.enqueueEvent(func() bool {
 		if !c.pending || c.generation != generation {
-			return
+			return false
 		}
 		c.pending = false
 		if !c.baseValid || c.text == c.base {
 			c.baseValid = false
-			return
+			return false
 		}
 		c.deliverText()
+		return true
 	})
 }
 func (c *component) cancelTextNotification() {
@@ -128,6 +130,6 @@ func (c *component) cancelTextNotification() {
 // again so callbacks that were queued before logical destruction are inert.
 func (c *component) nativeClick() {
 	if c.eventsEnabled() && c.onClick != nil {
-		c.onClick()
+		c.runtime.call(c.onClick)
 	}
 }

@@ -63,6 +63,30 @@ func (q *Queue) Stop() {
 	q.tasks = nil
 }
 
+// Len snapshots the number of pending tasks without releasing their slots.
+func (q *Queue) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.tasks)
+}
+
+// Pop starts the oldest pending task on behalf of the UI thread, freeing
+// its slot. It returns nil if the queue is empty or stopped.
+func (q *Queue) Pop() func() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.open || len(q.tasks) == 0 {
+		return nil
+	}
+	fn := q.tasks[0]
+	q.tasks[0] = nil
+	q.tasks = q.tasks[1:]
+	if len(q.tasks) == 0 {
+		q.tasks = nil
+	}
+	return fn
+}
+
 // Dispatch executes queued tasks sequentially. Dequeuing under the same lock
 // as Stop is the start boundary: a selected task is already started even if
 // Stop runs before its first instruction. Panic closes admission and is returned
@@ -78,15 +102,10 @@ func (q *Queue) Dispatch() *Panic {
 	q.mu.Unlock()
 	defer func() { q.mu.Lock(); q.dispatching = false; q.mu.Unlock() }()
 	for {
-		q.mu.Lock()
-		if !q.open || len(q.tasks) == 0 {
-			q.mu.Unlock()
+		fn := q.Pop()
+		if fn == nil {
 			return nil
 		}
-		fn := q.tasks[0]
-		q.tasks[0] = nil
-		q.tasks = q.tasks[1:]
-		q.mu.Unlock()
 		if failure := Capture(fn); failure != nil {
 			q.Stop()
 			return failure

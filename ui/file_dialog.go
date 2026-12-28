@@ -123,7 +123,7 @@ func (f *Form) chooseFile(save bool, options FileDialogOptions, done func(string
 	}
 	return d.ChooseFile(p, save, backend.FileDialogOptions(options), func(path string, err error) {
 		if !f.Destroyed() && r.eventsRunning() {
-			done(path, err)
+			r.call(func() { done(path, err) })
 		}
 	})
 }

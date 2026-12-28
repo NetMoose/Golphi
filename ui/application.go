@@ -149,7 +149,7 @@ func (r *application) requestClose(f *Form) (closed bool, err error) {
 	if query := f.onCloseQuery; query != nil {
 		f.queryingClose = true
 		defer func() { f.queryingClose = false }()
-		if p := backend.Capture(func() { closed = query() }); p != nil {
+		if p := backend.Capture(func() { r.call(func() { closed = query() }) }); p != nil {
 			r.failure(p)
 			r.driver.Quit()
 			return false, &panicDiagnostic{phase: "callback", panic: p}
