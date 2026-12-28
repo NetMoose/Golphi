@@ -44,8 +44,15 @@ git diff --check develop...HEAD
 
 ## Windows amd64
 
-Кросс-сборка приложения и двух тестовых бинарников прошла. Нативная проверка
-пункта 4.4 ожидает журнал modeless.log из комплекта modeless-windows-amd64.zip.
-На рабочем столе Windows с GOLPHI_NATIVE_MODELESS=1 должны пройти
-TestNativeModelessWindows из internal/backend/win32 и TestNativeModelessApplication
-из ui без пропусков. MessageDialog в этом изменении реализован только для GTK4.
+Пользователь запустил проверку на Windows 11 amd64 (10.0.26200.0)
+28 декабря 2026 года в 10:31 UTC с `GOLPHI_NATIVE_MODELESS=1`.
+В журнале `modeless.log` оба теста прошли без пропусков с кодом выхода 0.
+
+- `TestNativeModelessWindows` (Win32) — PASS, 0,04 с.
+- `TestNativeModelessApplication` (ui) — PASS, 0,56 с. Проверены восстановление
+  после скрытия всех окон, отказ при отложенном выходе, восстановление ввода
+  и освобождение ресурсов.
+
+SHA-256 обоих исполняемых файлов в журнале совпали с файлами из
+`modeless-windows-amd64.zip`. Пункт 4.4 выполнен. MessageDialog в этом
+изменении реализован только для GTK4.
