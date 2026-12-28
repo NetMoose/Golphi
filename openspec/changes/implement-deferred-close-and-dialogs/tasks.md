@@ -31,7 +31,7 @@
 
 ## 5. Итоговая интеграция
 
-- [ ] 5.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./..., CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./..., openspec validate implement-deferred-close-and-dialogs --strict и git diff --check develop...HEAD. Проверить итоговый diff и зафиксировать результаты отдельно от нативных проверок.
+- [x] 5.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./..., CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./..., openspec validate implement-deferred-close-and-dialogs --strict и git diff --check develop...HEAD. Проверить итоговый diff и зафиксировать результаты отдельно от нативных проверок.
 - [ ] 5.2 Проверить отмеченные задачи и состав коммитов, отправить ветку, открыть PR в develop и сверить базу и ссылку.
 
 ## Workflow follow-up

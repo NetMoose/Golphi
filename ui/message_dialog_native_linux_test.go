@@ -16,14 +16,14 @@ import (
 
 func init() { extraScenarios["native-message-close"] = nativeMessageClose }
 
-// Requires an isolated X11 display with no window manager.
+// Run XTest on a private display so keystrokes never target the desktop.
 func TestNativeMessageDialogCloseAsync(t *testing.T) {
-	if os.Getenv("GOLPHI_NATIVE_MODELESS") != "1" {
-		t.Skip("set GOLPHI_NATIVE_MODELESS=1 under xvfb-run")
+	if os.Getenv("GOLPHI_NATIVE_DIALOG") != "1" {
+		t.Skip("set GOLPHI_NATIVE_DIALOG=1 with xvfb-run installed")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0])
+	cmd := exec.CommandContext(ctx, "xvfb-run", "-a", os.Args[0])
 	cmd.Env = append(os.Environ(), "GOLPHI_RUN_TEST=native-message-close", "GDK_BACKEND=x11", "GTK_CSD=0", "G_DEBUG=fatal-criticals")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
