@@ -1,0 +1,162 @@
+{
+  "version": 2,
+  "title": "Заметки",
+  "width": 900,
+  "height": 560,
+  "resizable": true,
+  "minClientSize": {
+    "width": 680,
+    "height": 400
+  },
+  "controls": [
+    {
+      "id": "searchLabel",
+      "goName": "SearchLabel",
+      "kind": "Label",
+      "text": "Поиск",
+      "x": 16,
+      "y": 12,
+      "width": 224,
+      "height": 26
+    },
+    {
+      "id": "titleLabel",
+      "goName": "TitleLabel",
+      "kind": "Label",
+      "text": "Заголовок",
+      "x": 256,
+      "y": 12,
+      "width": 628,
+      "height": 26,
+      "anchors": [
+        "left",
+        "top",
+        "right"
+      ]
+    },
+    {
+      "id": "search",
+      "goName": "Search",
+      "kind": "Edit",
+      "x": 16,
+      "y": 42,
+      "width": 224,
+      "height": 36
+    },
+    {
+      "id": "list",
+      "goName": "List",
+      "kind": "ListBox",
+      "x": 16,
+      "y": 94,
+      "width": 224,
+      "height": 390,
+      "anchors": [
+        "left",
+        "top",
+        "bottom"
+      ]
+    },
+    {
+      "id": "titleEdit",
+      "goName": "TitleEdit",
+      "kind": "Edit",
+      "x": 256,
+      "y": 42,
+      "width": 628,
+      "height": 36,
+      "anchors": [
+        "left",
+        "top",
+        "right"
+      ]
+    },
+    {
+      "id": "body",
+      "goName": "Body",
+      "kind": "Memo",
+      "x": 256,
+      "y": 94,
+      "width": 628,
+      "height": 390,
+      "anchors": [
+        "left",
+        "top",
+        "right",
+        "bottom"
+      ]
+    },
+    {
+      "id": "status",
+      "goName": "Status",
+      "kind": "Label",
+      "text": "Откройте файл с заметками",
+      "x": 16,
+      "y": 500,
+      "width": 584,
+      "height": 44,
+      "anchors": [
+        "left",
+        "right",
+        "bottom"
+      ]
+    },
+    {
+      "id": "openButton",
+      "goName": "OpenButton",
+      "kind": "Button",
+      "text": "Открыть…",
+      "x": 616,
+      "y": 504,
+      "width": 126,
+      "height": 36,
+      "anchors": [
+        "right",
+        "bottom"
+      ]
+    },
+    {
+      "id": "saveButton",
+      "goName": "SaveButton",
+      "kind": "Button",
+      "text": "Сохранить…",
+      "x": 754,
+      "y": 504,
+      "width": 130,
+      "height": 36,
+      "anchors": [
+        "right",
+        "bottom"
+      ]
+    },
+    {
+      "id": "openFile",
+      "goName": "OpenFile",
+      "kind": "OpenDialog",
+      "text": "Открыть заметки",
+      "patterns": [
+        "*.json"
+      ]
+    },
+    {
+      "id": "saveFile",
+      "goName": "SaveFile",
+      "kind": "SaveDialog",
+      "text": "Сохранить заметки",
+      "patterns": [
+        "*.json"
+      ]
+    },
+    {
+      "id": "confirmSave",
+      "goName": "ConfirmSave",
+      "kind": "MessageDialog",
+      "text": "Заметки",
+      "message": "Сохранить изменения?",
+      "detail": "Без сохранения изменения в заметках будут потеряны.",
+      "messageKind": 3,
+      "buttons": 4,
+      "defaultButton": 2
+    }
+  ]
+}

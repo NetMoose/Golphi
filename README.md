@@ -14,6 +14,7 @@ CGO_ENABLED=0 go run ./examples/hello
 
 - [Quick start](docs/en/guides/quick-start.md)
 - [Design a form and generate Go bindings](docs/en/guides/form-designer.md)
+- [Build and run the Linux notes editor](docs/en/guides/notes.md)
 - [Build and style a Windows application](docs/en/guides/windows.md)
 - [Component and event reference](docs/en/reference/components.md)
 - [Architecture](docs/en/development/architecture.md) · [Contributing](docs/en/development/workflow.md) · [Roadmap](docs/en/development/roadmap.md)

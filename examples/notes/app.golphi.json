@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "command": "notes",
+  "mainForm": "MainForm",
+  "forms": [
+    {
+      "path": "internal/src_forms/main.form.json",
+      "goName": "MainForm"
+    }
+  ]
+}
