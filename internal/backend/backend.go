@@ -135,3 +135,10 @@ type WindowVisibility interface {
 type Geometry interface {
 	SetBounds(Peer, Bounds) error
 }
+
+// ListBoxUpdater applies the complete list and selection synchronously on the
+// UI thread. Implementations must copy retained items, preserve focus, emit no
+// selection events and leave the peer unchanged on error.
+type ListBoxUpdater interface {
+	UpdateListBox(Peer, ControlState) error
+}

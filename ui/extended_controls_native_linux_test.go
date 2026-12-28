@@ -19,13 +19,18 @@ func init() { extraScenarios["extended-controls"] = extendedControlsScenario }
 
 // Requires an isolated X11 display with no window manager (xvfb-run).
 func TestNativeExtendedControlsIntegration(t *testing.T) {
+	runExtendedControlsScenario(t, "extended-controls")
+}
+
+func runExtendedControlsScenario(t *testing.T, name string) {
+	t.Helper()
 	if os.Getenv("GOLPHI_NATIVE_DESIGNER") != "1" {
 		t.Skip("set GOLPHI_NATIVE_DESIGNER=1 under xvfb-run")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0])
-	cmd.Env = append(os.Environ(), "GOLPHI_RUN_TEST=extended-controls", "GTK_CSD=0", "GDK_SCALE=1", "G_DEBUG=fatal-criticals")
+	cmd.Env = append(os.Environ(), "GOLPHI_RUN_TEST="+name, "GTK_CSD=0", "GDK_SCALE=1", "G_DEBUG=fatal-criticals")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, output)

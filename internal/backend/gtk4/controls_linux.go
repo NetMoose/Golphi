@@ -31,6 +31,8 @@ type controlsAPI struct {
 	listNew       func() uintptr
 	listMode      func(uintptr, int32)
 	listAppend    func(uintptr, uintptr)
+	listRemove    func(uintptr, uintptr)
+	listRowChild  func(uintptr) uintptr
 	listRow       func(uintptr, int32) uintptr
 	listSelect    func(uintptr, uintptr)
 	listSelected  func(uintptr) uintptr
@@ -60,6 +62,8 @@ func (a *controlsAPI) register(lib uintptr) {
 		{&a.listNew, "gtk_list_box_new"},
 		{&a.listMode, "gtk_list_box_set_selection_mode"},
 		{&a.listAppend, "gtk_list_box_append"},
+		{&a.listRemove, "gtk_list_box_remove"},
+		{&a.listRowChild, "gtk_list_box_row_get_child"},
 		{&a.listRow, "gtk_list_box_get_row_at_index"},
 		{&a.listSelect, "gtk_list_box_select_row"},
 		{&a.listSelected, "gtk_list_box_get_selected_row"},
@@ -153,18 +157,87 @@ func (d *driver) createScrolledControl(p *peer, c backend.Config) error {
 	}
 
 	a.listMode(p.content, 1) // GTK_SELECTION_SINGLE
-	for _, item := range c.Control.Items {
-		label := a.labelNew(item)
-		if label == 0 {
-			a.unref(a.refSink(p.handle))
-			return errors.New("GTK list row creation failed")
-		}
-		a.listAppend(p.content, label)
-	}
-	if c.Control.SelectedIndex >= 0 {
-		a.listSelect(p.content, a.listRow(p.content, int32(c.Control.SelectedIndex)))
+	if err := d.writeList(p, c.Control); err != nil {
+		a.unref(a.refSink(p.handle))
+		return err
 	}
 	return nil
+}
+
+var _ backend.ListBoxUpdater = (*driver)(nil)
+
+func (d *driver) UpdateListBox(id backend.Peer, state backend.ControlState) error {
+	p, err := d.lookup(id)
+	if err != nil {
+		return err
+	}
+	if p.kind != backend.ListBox {
+		return errors.New("GTK list update requires ListBox")
+	}
+	if err := validateControlState(p.kind, state); err != nil {
+		return err
+	}
+	return d.writeList(p, state)
+}
+
+func (d *driver) writeList(p *peer, state backend.ControlState) error {
+	a := &d.api
+	// Reuse existing rows. Allocate all additional labels before changing
+	// the visible list so a failed allocation leaves the old state intact.
+	shared := 0
+	for shared < len(state.Items) && a.listRow(p.content, int32(shared)) != 0 {
+		shared++
+	}
+	extra := make([]uintptr, 0, len(state.Items)-shared)
+	for _, item := range state.Items[shared:] {
+		label := a.labelNew(item)
+		if label == 0 {
+			for _, h := range extra {
+				a.unref(a.refSink(h))
+			}
+			return errors.New("GTK list row creation failed")
+		}
+		extra = append(extra, label)
+	}
+
+	form := d.form(p)
+	focused := form != nil && d.descendant(a.windowFocus(form.handle), p.handle)
+	p.listWriting = true
+	defer func() { p.listWriting = false }()
+	for i, item := range state.Items[:shared] {
+		a.labelText(a.listRowChild(a.listRow(p.content, int32(i))), item)
+	}
+	for _, label := range extra {
+		a.listAppend(p.content, label)
+	}
+	for {
+		row := a.listRow(p.content, int32(len(state.Items)))
+		if row == 0 {
+			break
+		}
+		a.listRemove(p.content, row)
+	}
+	var selected uintptr
+	if state.SelectedIndex >= 0 {
+		selected = a.listRow(p.content, int32(state.SelectedIndex))
+	}
+	if focused {
+		a.grabFocus(a.listFocusTarget(p, selected))
+	}
+	a.listSelect(p.content, selected)
+	return nil
+}
+
+// Keep keyboard navigation on a row even without a selection. While the
+// list is empty its scrolled window holds focus until rows are available.
+func (a *controlsAPI) listFocusTarget(p *peer, selected uintptr) uintptr {
+	if selected != 0 {
+		return selected
+	}
+	if first := a.listRow(p.content, 0); first != 0 {
+		return first
+	}
+	return p.handle
 }
 
 func (d *driver) readBuffer(p *peer) string {
@@ -208,10 +281,7 @@ func (d *driver) focusExtended(form uintptr, p *peer) error {
 	case backend.Memo:
 		target = p.content
 	case backend.ListBox:
-		target = p.content
-		if row := d.api.listSelected(p.content); row != 0 {
-			target = row
-		}
+		target = d.api.listFocusTarget(p, d.api.listSelected(p.content))
 	}
 	if d.api.grabFocus(target) == 0 || !d.descendant(d.api.windowFocus(form), p.handle) {
 		return errors.New("GTK focus restoration failed")

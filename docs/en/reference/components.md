@@ -71,7 +71,21 @@ button.SetOnClick(func() {
 })
 ```
 
-Read the state of a `CheckBox` with `Checked()` and the selection of a `ComboBox` or `ListBox` with `SelectedIndex()`. `-1` means no selection. Indices start at zero and labels can repeat. `SetItems` replaces the items and clears the selection, and `SetSelectedIndex` returns an error for an invalid index. Use `SetChecked`, `SetItems`, and `SetSelectedIndex` before startup or while detached. On these three controls, `SetOnChange` reports a user change to the value.
+Read the state of a `CheckBox` with `Checked()` and the selection of a `ComboBox` or `ListBox` with `SelectedIndex()`. Indices start at zero and `-1` means no selection. Labels can repeat. Use `CheckBox.SetChecked`, `ComboBox.SetItems` and `ComboBox.SetSelectedIndex` before first show or while detached.
+
+### Filtering a ListBox
+
+On Linux/amd64 with GTK4 you can update the list before first show, while detached and in a running window. During execution, call these methods on the UI thread, for example in a handler or through `ui.Post`.
+
+- `SetItems(items []string)` copies the items and clears the selection. It panics on backend failure.
+- `SetSelectedIndex(index int) error` changes the selection. Pass `-1` to clear it.
+- `SetItemsAndSelection(items []string, index int) error` replaces items and selection together. The index is checked against the new list. An error preserves both the old items and selection. An empty list accepts only `-1`.
+
+`Items()` returns a copy. Programmatic changes never fire or queue `OnChange`. A user selection change fires it once with the new index available.
+
+All three methods preserve the focused control on success. You can keep typing in a nearby `Edit`. If the list had focus, keyboard navigation works after clearing and refilling it without another click. Detaching and reattaching preserves the last accepted items and selection. Win32 does not yet support `ListBox`.
+
+The [filter example](../../../examples/listbox-filter/main.go) keeps the active record ID separate from its visible index. Run `CGO_ENABLED=0 go run ./examples/listbox-filter` from the repository root. Type `ori` and check that the second Orion (ID 45) stays selected. Add `z`, then clear the search. Selection returns to the same record. You can open the [form](../../../examples/listbox-filter/filter.form.json) in the designer.
 
 See the [events](../../../openspec/specs/component-events/spec.md) and [extended controls](../../../openspec/specs/basic-form-controls/spec.md) specifications for the exact rules.
 

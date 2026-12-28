@@ -70,6 +70,7 @@ type peer struct {
 	token                 uintptr
 	memoQueued            bool
 	memoWriting           bool
+	listWriting           bool
 	canvas                *nativeDesignerSurface
 }
 type driver struct {
@@ -171,6 +172,9 @@ func routeCallback(token uintptr, kind backend.EventKind, native bool) {
 		case backend.CheckedChange:
 			event.Checked = d.api.checkGet(p.handle) != 0
 		case backend.SelectionChange:
+			if p.listWriting {
+				return
+			}
 			event.SelectedIndex = d.readSelection(p)
 		}
 		if d.callbacks.Event != nil {
