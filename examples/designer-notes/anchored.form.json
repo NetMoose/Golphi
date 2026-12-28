@@ -6,13 +6,13 @@
   "resizable": true,
   "minClientSize": {"width": 640, "height": 420},
   "controls": [
-    {"id": "categoryLabel", "kind": "Label", "text": "Категория", "x": 20, "y": 17, "width": 210, "height": 29},
-    {"id": "category", "kind": "ComboBox", "items": ["Личное", "Работа", "Идея"], "selectedIndex": 0, "x": 20, "y": 53, "width": 210, "height": 34},
-    {"id": "priorityLabel", "kind": "Label", "text": "Приоритет", "x": 20, "y": 104, "width": 210, "height": 29},
-    {"id": "priority", "kind": "ListBox", "items": ["Обычный", "Срочный", "Когда будет время"], "x": 20, "y": 137, "width": 210, "height": 358, "anchors": ["left", "top", "bottom"]},
-    {"id": "bodyLabel", "kind": "Label", "text": "Текст заметки", "x": 250, "y": 17, "width": 350, "height": 29},
+    {"id": "categoryLabel", "kind": "Label", "text": "Категория", "x": 20, "y": 36, "width": 210, "height": 29},
+    {"id": "category", "kind": "ComboBox", "items": ["Личное", "Работа", "Идея"], "selectedIndex": 0, "x": 20, "y": 75, "width": 210, "height": 34},
+    {"id": "priorityLabel", "kind": "Label", "text": "Приоритет", "x": 20, "y": 113, "width": 210, "height": 29},
+    {"id": "priority", "kind": "ListBox", "items": ["Обычный", "Срочный", "Когда будет время"], "x": 20, "y": 150, "width": 210, "height": 345, "anchors": ["left", "top", "bottom"]},
+    {"id": "bodyLabel", "kind": "Label", "text": "Текст заметки", "x": 250, "y": 36, "width": 350, "height": 29},
     {"id": "body", "kind": "Memo", "text": "Первая строка\nВторая строка", "x": 250, "y": 80, "width": 630, "height": 470, "anchors": ["left", "top", "right", "bottom"]},
-    {"id": "includeText", "kind": "CheckBox", "text": "Считать строки", "checked": true, "x": 20, "y": 515, "width": 210, "height": 35, "anchors": ["left", "bottom"]},
+    {"id": "includeText", "kind": "CheckBox", "text": "Строки", "checked": true, "x": 20, "y": 515, "width": 210, "height": 35, "anchors": ["left", "bottom"]},
     {"id": "summary", "kind": "Label", "x": 20, "y": 560, "width": 860, "height": 31, "anchors": ["left", "right", "bottom"]}
   ]
 }
