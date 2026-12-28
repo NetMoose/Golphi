@@ -65,7 +65,7 @@ func (a *Application) Run() (err error) {
 	}()
 	r.driver = newDriver()
 	r.queue = backend.NewQueueWithCapacity(r.driver.Wake, a.postQueueCapacity)
-	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure}); err != nil || r.failed {
+	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure, HasWork: r.hasWork}); err != nil || r.failed {
 		return err
 	}
 	if err = r.prepareForm(f, participants, &attempt); err != nil || r.failed {

@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/NetMoose/Golphi/internal/backend"
 )
@@ -74,6 +75,7 @@ func configuredPostLimit() {
 	require(errors.Is(Post(rejected), ErrNotRunning))
 	var order string
 	d.loop = func() {
+		a.runtime.now = func() time.Time { return time.Time{} }
 		expectPanic(func() { a.SetPostQueueCapacity(3) })
 		require(Post(func() {
 			order += "A"
@@ -90,7 +92,7 @@ func configuredPostLimit() {
 		e.SetText("changed")
 		require(changes == 1 && order == "")
 		require(a.runtime.dispatch() == nil)
-		require(a.runtime.peers[&b.component] == 0)
+		require(a.runtime.peers[&b.component] == 0 && order == "AB")
 		for range 3 {
 			require(a.runtime.dispatch() == nil)
 		}

@@ -542,11 +542,14 @@ func (d *driver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 		if d.quit {
 			break
 		}
-		if d.pending.Load() || len(d.memoQueue) != 0 {
-			continue
+		// Give native sources a turn even when every dispatch calls Wake.
+		mayBlock := int32(1)
+		if d.pending.Load() || len(d.memoQueue) != 0 ||
+			(d.callbacks.HasWork != nil && d.callbacks.HasWork()) {
+			mayBlock = 0
 		}
 		// wakeup is sticky through the next iteration, closing the check/sleep race.
-		d.api.iteration(d.context, 1)
+		d.api.iteration(d.context, mayBlock)
 	}
 	d.releaseRetired()
 	return d.failure, nil

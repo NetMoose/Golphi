@@ -45,6 +45,8 @@ Importing `ui` locks the startup thread. Build the tree and call `form.Run()` fr
 
 `ui.Post(func()) error` accepts a non-nil function from any goroutine from the time the window is ready until shutdown starts. A `nil` result confirms queue admission, and the task can still be canceled before it starts. Functions run sequentially on the UI thread. Sequential admissions preserve FIFO, including a nested submission that joins the queue. Destroying a captured component leaves the task queued, so check `Destroyed()` before using the component.
 
+The dispatcher snapshots both queues at the start of each turn. New tasks and notifications wait for the next turn. Pending notifications can still reflect later text changes. Tasks and notifications alternate in batches, with a chance to process native input between turns. Internal limits bound callback counts and check elapsed time between calls. A long handler still blocks the UI until it returns.
+
 The queue holds 1024 waiting tasks by default. Call `app.SetPostQueueCapacity(256)` before `app.Run()` to change the limit. A nonpositive capacity or a call after startup validation passes causes a panic. A rejected Run attempt still allows configuration. `form.Run()` uses the default. Starting a task frees a slot. Notifications and cleanup use no slots.
 
 `Post` checks for `ui.ErrNilTask`, `ui.ErrNotRunning` and `ui.ErrPostQueueFull` in that order. A wake failure also rejects the task. The caller never waits for space. For an optional status update, you can drop intermediate results when the queue is full.

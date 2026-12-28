@@ -1,6 +1,16 @@
 package ui
 
-import "github.com/NetMoose/Golphi/internal/backend"
+import (
+	"time"
+
+	"github.com/NetMoose/Golphi/internal/backend"
+)
+
+const (
+	batchLimit   = 8
+	turnLimit    = 32
+	turnDuration = 4 * time.Millisecond
+)
 
 // eventDispatcher belongs to one Run. Only the Post queue crosses threads.
 // Notifications validate their generation and report whether user code ran.
@@ -9,6 +19,8 @@ type eventDispatcher struct {
 	notifications []func() bool
 	depth         int
 	dispatching   bool
+	postsNext     bool
+	now           func() time.Time
 }
 
 func (d *eventDispatcher) inCallback() bool { return d.depth != 0 }
@@ -48,18 +60,58 @@ func (r *application) dispatch() *backend.Panic {
 	return r.primary
 }
 
+// hasWork is sampled on the UI thread before blocking in the native loop.
+// A concurrent Post after this check wakes the loop through the driver.
+func (r *application) hasWork() bool {
+	return r.running && (r.pendingDestruction || len(r.notifications) > 0 || r.queue.Len() > 0)
+}
+
 func (r *application) turn() {
-	for r.running {
-		r.cleanupPending()
-		if !r.running {
-			return
-		}
-		if len(r.notifications) > 0 {
-			r.popNotification()()
-		} else if fn := r.queue.Pop(); fn != nil {
-			r.call(fn)
-		} else {
-			return
+	// Both queues append at the tail. Canceled notifications keep their
+	// position until visited, so counts freeze eligibility without copying
+	// callbacks or releasing Post capacity before a task actually starts.
+	notifications, posts := len(r.notifications), r.queue.Len()
+	r.cleanupPending()
+	now := r.now
+	if now == nil {
+		now = time.Now
+	}
+	deadline := now().Add(turnDuration)
+	calls := 0
+	for r.running && (notifications > 0 || posts > 0) {
+		takePost := posts > 0 && (r.postsNext || notifications == 0)
+		// Rotate even when a single slow callback consumes the whole turn.
+		r.postsNext = !takePost
+		for batch := 0; batch < batchLimit; {
+			ran := true
+			if takePost {
+				if posts == 0 {
+					break
+				}
+				posts--
+				fn := r.queue.Pop()
+				if fn == nil {
+					return
+				}
+				r.call(fn)
+			} else {
+				if notifications == 0 {
+					break
+				}
+				notifications--
+				ran = r.popNotification()()
+			}
+			if !r.running {
+				return
+			}
+			r.cleanupPending()
+			if ran {
+				batch++
+				calls++
+			}
+			if !r.running || calls >= turnLimit || !now().Before(deadline) {
+				return
+			}
 		}
 	}
 }
