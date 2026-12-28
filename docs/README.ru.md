@@ -14,6 +14,7 @@ CGO_ENABLED=0 go run ./examples/hello
 
 - [Быстрый старт](ru/guides/quick-start.md)
 - [Визуальный редактор и генерация Go-привязок](ru/guides/form-designer.md)
+- [Сборка и запуск редактора заметок на Linux](ru/guides/notes.md)
 - [Сборка и оформление приложений Windows](ru/guides/windows.md)
 - [Справка по компонентам и событиям](ru/reference/components.md)
 - [Архитектура](ru/development/architecture.md) · [Разработка](ru/development/workflow.md) · [Дорожная карта](ru/development/roadmap.md)
