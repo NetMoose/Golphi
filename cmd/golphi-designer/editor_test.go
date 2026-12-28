@@ -129,11 +129,11 @@ func TestInspectorNavigationReachesClippedControls(t *testing.T) {
 	}
 }
 
-func TestAddFileDialogsSelectedFromPanel(t *testing.T) {
+func TestAddDialogsSelectedFromPanel(t *testing.T) {
 	e := editor{doc: newDocument()}
 	e.add("Panel")
 	panel := e.selected
-	for _, kind := range []string{"OpenDialog", "SaveDialog"} {
+	for _, kind := range []string{"OpenDialog", "SaveDialog", "MessageDialog"} {
 		e.selected = panel
 		e.add(kind)
 		c := e.doc.Controls[len(e.doc.Controls)-1]
@@ -348,4 +348,55 @@ func TestFormPathsExpandHome(t *testing.T) {
 			t.Fatalf("path = %q, error = %v; want %q", got, err, want)
 		}
 	})
+}
+
+func TestMessageInspector(t *testing.T) {
+	w := window{editor: editor{doc: newDocument()}, form: ui.NewForm()}
+	defer w.form.Destroy()
+	w.build(w.form)
+	w.doc.Version = 1
+	w.add("Panel")
+	w.add("MessageDialog")
+	id := w.selected
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	if w.doc.Version != 2 || w.dialogs.SelectedIndex() != 0 || w.parent.Parent() != nil || w.geometry.Parent() != nil || w.controlLayout.Parent() != nil {
+		t.Fatal("visual dialog or wrong version")
+	}
+	w.caption.SetText("Файл")
+	w.message.SetText("Сохранить?")
+	w.multiline.SetText("Строка 1\nСтрока 2")
+	w.goName.SetText("ConfirmSave")
+	w.kind.SetSelectedIndex(int(ui.MessageQuestion))
+	w.buttons.SetSelectedIndex(int(ui.SaveDiscardCancel))
+	w.defaultButton.SetSelectedIndex(int(ui.DialogNo))
+	if err := w.applyInspector(); err == nil {
+		t.Fatal("invalid default accepted")
+	}
+	w.defaultButton.SetSelectedIndex(int(ui.DialogCancel))
+	if err := w.applyInspector(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "main.form.json")
+	if err := w.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.load(path); err != nil {
+		t.Fatal(err)
+	}
+	w.selected = id
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	if w.id.Text() != id || w.goName.Text() != "ConfirmSave" || w.caption.Text() != "Файл" || w.message.Text() != "Сохранить?" || w.multiline.Text() != "Строка 1\nСтрока 2" || w.kind.SelectedIndex() != int(ui.MessageQuestion) || w.buttons.SelectedIndex() != int(ui.SaveDiscardCancel) || w.defaultButton.SelectedIndex() != int(ui.DialogCancel) {
+		t.Fatal("inspector did not restore message")
+	}
+	w.removeSelected()
+	if err := w.refreshInspector(); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.dialogs.Items()) != 0 || w.choices.Parent() != nil || len(w.doc.Controls) != 1 {
+		t.Fatal("dialog was not removed")
+	}
 }

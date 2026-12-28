@@ -50,7 +50,7 @@ type api struct {
 	title, editText, buttonText, labelText func(uintptr, string)
 	getTitle, getEdit, getButton, getLabel func(uintptr) string
 	present                                func(uintptr)
-	visible                                func(uintptr, int32)
+	visible, sensitive                     func(uintptr, int32)
 	connect                                func(uintptr, string, uintptr, uintptr, uintptr, uint32) uint64
 	disconnect                             func(uintptr, uint64)
 	contextDefault                         func() uintptr
@@ -81,6 +81,8 @@ type driver struct {
 	memoQueue     []uintptr
 	fileAPI       *fileDialogAPI
 	fileRequest   *fileDialogRequest
+	messageAPI    *messageDialogAPI
+	messages      map[backend.Peer]*messageRequest
 
 	api           api
 	library       uintptr
@@ -229,7 +231,7 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 		{&a.allocate, "gtk_widget_allocate"}, {&a.computeBounds, "gtk_widget_compute_bounds"}, {&a.translate, "gsk_transform_translate"}, {&a.width, "gtk_widget_get_width"}, {&a.height, "gtk_widget_get_height"}, {&a.editableDelegate, "gtk_editable_get_delegate"}, {&a.scrollNew, "gtk_scrolled_window_new"}, {&a.scrollChild, "gtk_scrolled_window_set_child"}, {&a.scrollPolicy, "gtk_scrolled_window_set_policy"}, {&a.scrollGetChild, "gtk_scrolled_window_get_child"}, {&a.scrollFocus, "gtk_viewport_set_scroll_to_focus"}, {&a.widgetParent, "gtk_widget_get_parent"}, {&a.windowFocus, "gtk_window_get_focus"}, {&a.setFocus, "gtk_window_set_focus"}, {&a.selectRegion, "gtk_editable_select_region"}, {&a.position, "gtk_editable_get_position"}, {&a.selection, "gtk_editable_get_selection_bounds"}, {&a.initCheck, "gtk_init_check"}, {&a.windowNew, "gtk_window_new"}, {&a.fixedNew, "gtk_fixed_new"}, {&a.entryNew, "gtk_entry_new"}, {&a.buttonNew, "gtk_button_new_with_label"}, {&a.labelNew, "gtk_label_new"},
 		{&a.refSink, "g_object_ref_sink"}, {&a.unref, "g_object_unref"}, {&a.windowDestroy, "gtk_window_destroy"}, {&a.windowChild, "gtk_window_set_child"}, {&a.windowSize, "gtk_window_set_default_size"}, {&a.resizable, "gtk_window_set_resizable"}, {&a.size, "gtk_widget_set_size_request"}, {&a.put, "gtk_fixed_put"}, {&a.remove, "gtk_fixed_remove"},
 		{&a.title, "gtk_window_set_title"}, {&a.editText, "gtk_editable_set_text"}, {&a.buttonText, "gtk_button_set_label"}, {&a.labelText, "gtk_label_set_text"}, {&a.getTitle, "gtk_window_get_title"}, {&a.getEdit, "gtk_editable_get_text"}, {&a.getButton, "gtk_button_get_label"}, {&a.getLabel, "gtk_label_get_text"},
-		{&a.present, "gtk_window_present"}, {&a.visible, "gtk_widget_set_visible"}, {&a.connect, "g_signal_connect_data"}, {&a.disconnect, "g_signal_handler_disconnect"}, {&a.contextDefault, "g_main_context_default"}, {&a.contextRef, "g_main_context_ref"}, {&a.contextUnref, "g_main_context_unref"}, {&a.wake, "g_main_context_wakeup"}, {&a.iteration, "g_main_context_iteration"},
+		{&a.present, "gtk_window_present"}, {&a.visible, "gtk_widget_set_visible"}, {&a.sensitive, "gtk_widget_set_sensitive"}, {&a.connect, "g_signal_connect_data"}, {&a.disconnect, "g_signal_handler_disconnect"}, {&a.contextDefault, "g_main_context_default"}, {&a.contextRef, "g_main_context_ref"}, {&a.contextUnref, "g_main_context_unref"}, {&a.wake, "g_main_context_wakeup"}, {&a.iteration, "g_main_context_iteration"},
 	} {
 		purego.RegisterLibFunc(s.p, lib, s.n)
 	}
@@ -446,6 +448,9 @@ func (d *driver) Destroy(id backend.Peer) error {
 		}
 	}
 	if p.kind == backend.Form {
+		if req := d.messages[id]; req != nil {
+			req.close()
+		}
 		if d.fileRequest != nil && d.fileRequest.parent == id {
 			d.cancelFileDialog()
 		}

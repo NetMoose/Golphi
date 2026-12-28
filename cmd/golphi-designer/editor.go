@@ -244,13 +244,16 @@ func (e *editor) add(kind string) {
 		}
 	}
 	c := forms.Control{ID: id, Kind: kind}
-	if !forms.IsFileDialog(kind) {
+	if !forms.IsDialog(kind) {
 		c.X, c.Y, c.Width, c.Height = 16, 16, 120, 32
 		if i := e.controlIndex(e.selected); i >= 0 && e.doc.Controls[i].Kind == "Panel" {
 			c.Parent = e.selected
 		}
 	}
 	switch kind {
+	case "MessageDialog":
+		e.doc.Version = forms.CurrentVersion
+		c.Message = "Сообщение"
 	case "Panel":
 		c.Width, c.Height = 200, 125
 	case "Button":
@@ -345,7 +348,7 @@ func (e *editor) shapes() []shape {
 func (e *editor) walkLayout(visit func(forms.Control, image.Rectangle, image.Rectangle)) int {
 	children := make(map[string][]forms.Control)
 	for _, c := range e.doc.Controls {
-		if !forms.IsFileDialog(c.Kind) {
+		if !forms.IsDialog(c.Kind) {
 			children[c.Parent] = append(children[c.Parent], c)
 		}
 	}

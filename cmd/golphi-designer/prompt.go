@@ -117,19 +117,30 @@ func (w *window) queryClose() bool {
 	if w.closing {
 		return true
 	}
-	if w.prompt != nil {
+	if w.prompt != nil || w.closePromptPending {
 		return false
 	}
 	if !w.dirty() && !w.hasInspectorEdits() {
 		return true
 	}
-	w.beforeLeaving(func() {
-		w.closing = true
-		_, err := w.form.Close()
-		w.closing = false
-		if err != nil {
-			w.report(err, "")
+	// Showing another form must wait until the exit query has been vetoed.
+	w.closePromptPending = true
+	if err := ui.Post(func() {
+		w.closePromptPending = false
+		if w.prompt != nil || w.form.Destroyed() {
+			return
 		}
-	})
+		w.beforeLeaving(func() {
+			w.closing = true
+			_, err := w.form.Close()
+			w.closing = false
+			if err != nil {
+				w.report(err, "")
+			}
+		})
+	}); err != nil {
+		w.closePromptPending = false
+		w.report(err, "")
+	}
 	return false
 }

@@ -97,6 +97,26 @@ func TestNativeModelessWindows(t *testing.T) {
 		t.Fatalf("close request did not keep both windows mapped: got=%v want=%v", closeRequests, want)
 	}
 
+	var sensitive func(uintptr) int32
+	purego.RegisterLibFunc(&sensitive, d.library, "gtk_widget_is_sensitive")
+	var input backend.WindowInput = d
+	if err := input.SetInputEnabled(edit, false); err == nil {
+		t.Fatal("input gating must require a form")
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := input.SetInputEnabled(secondary, enabled); err != nil {
+			t.Fatal(err)
+		}
+		if (sensitive(secondaryWindow) != 0) != enabled || (sensitive(editWidget) != 0) != enabled || sensitive(mainWindow) == 0 {
+			t.Fatalf("wrong native input state after setting secondary enabled=%t", enabled)
+		}
+		if !enabled {
+			if err := d.SetText(edit, "updated while blocked"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
 	for _, id := range []backend.Peer{main, secondary} {
 		if err := visibility.Hide(id); err != nil {
 			t.Fatal(err)
@@ -125,7 +145,7 @@ func TestNativeModelessWindows(t *testing.T) {
 		mapped(secondaryWindow) == 0 || mapped(mainWindow) != 0 {
 		t.Fatal("reactivation after hiding all windows did not remap the original secondary window")
 	}
-	if text, err := d.Text(edit); err != nil || text != "retained" {
+	if text, err := d.Text(edit); err != nil || text != "updated while blocked" {
 		t.Fatalf("edit state after hide and activation: %q, %v", text, err)
 	}
 }

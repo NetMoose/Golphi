@@ -84,6 +84,27 @@ func TestNativeModelessWindows(t *testing.T) {
 		t.Log("foreground activation check skipped because another process has the foreground")
 	}
 
+	isEnabled := user32.NewProc("IsWindowEnabled")
+	var input backend.WindowInput = d
+	if err := input.SetInputEnabled(child, false); err == nil {
+		t.Fatal("input gating must require a form")
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := input.SetInputEnabled(second, enabled); err != nil {
+			t.Fatal(err)
+		}
+		settingsEnabled, _, _ := isEnabled.Call(settingsHWND)
+		mainEnabled, _, _ := isEnabled.Call(mainHWND)
+		if (settingsEnabled != 0) != enabled || mainEnabled == 0 {
+			t.Fatalf("wrong native input state after setting second enabled=%t", enabled)
+		}
+		if !enabled {
+			if err := d.SetText(child, "updated while blocked"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
 	if err := visibility.Hide(second); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +123,7 @@ func TestNativeModelessWindows(t *testing.T) {
 	checkVisible(settingsHWND, true)
 	checkVisible(editHWND, true)
 	checkVisible(mainHWND, false)
-	if text, err := d.Text(child); err != nil || text != "Saved text" {
+	if text, err := d.Text(child); err != nil || text != "updated while blocked" {
 		t.Fatalf("retained edit text = %q, err = %v", text, err)
 	}
 

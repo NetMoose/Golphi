@@ -298,3 +298,55 @@ func TestStale(t *testing.T) {
 	createTestForm(t, form, controls...)
 	goTest()
 }
+
+func TestRefreshMessageDialogBuilds(t *testing.T) {
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), fmt.Appendf(nil, "module message.test\n\ngo 1.26.5\nrequire github.com/NetMoose/Golphi v0.0.0\nreplace github.com/NetMoose/Golphi => %q\n", repo))
+	writeTestFile(t, filepath.Join(dir, "go.sum"), readTestFile(t, filepath.Join(repo, "go.sum")))
+	path := filepath.Join(dir, "main.form.json")
+	createTestForm(t, path, namedControl("Button", "Ask"), namedControl("Label", "Result"))
+	result, err := Generate(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := filepath.Join(dir, "main.go")
+	source := strings.Replace(string(readTestFile(t, main)), "import (", `import (
+ "github.com/NetMoose/Golphi/ui"`, 1)
+	source = strings.Replace(source, "return f.Run()", `f.Ask.SetOnClick(func() {
+    err := f.ConfirmSave.Show(func(result ui.DialogResult, err error) {
+        if err != nil {
+            f.Result.SetText(err.Error())
+            return
+        }
+        f.Result.SetText(fmt.Sprint(result))
+    })
+    if err != nil {
+        f.Result.SetText(err.Error())
+    }
+})
+return f.Run()`, 1)
+	writeTestFile(t, main, []byte(source))
+	writeTestFile(t, path, []byte(`{"version":2,"width":400,"height":200,"controls":[
+ {"kind":"Button","id":"id_Ask","goName":"Ask","width":100,"height":34},
+ {"kind":"Label","id":"id_Result","goName":"Result","width":100,"height":34,"y":50},
+ {"kind":"MessageDialog","id":"ask","goName":"ConfirmSave","message":"Save?","messageKind":3,"buttons":4,"defaultButton":2}]}`))
+	if _, err := Generate(path, false); err != nil {
+		t.Fatal(err)
+	}
+	if string(readTestFile(t, main)) != source {
+		t.Fatal("refresh changed user main.go")
+	}
+	if !bytes.Contains(readTestFile(t, result.BindingsPath), []byte(`golphiBind[*ui.MessageDialog](controls, "ask", "ConfirmSave")`)) {
+		t.Fatal("missing typed message binding")
+	}
+	cmd := exec.Command("go", "build", "-mod=mod", "-buildvcs=false", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated app: %v\n%s", err, out)
+	}
+}

@@ -113,7 +113,7 @@ To connect a form manually, use the [Hello source](../../../examples/designer-he
 
 ## Add a file dialog
 
-1. Choose `OpenDialog` or `SaveDialog` in the palette. The component appears in the **Файловые диалоги** (File dialogs) list below the canvas.
+1. Choose `OpenDialog` or `SaveDialog` in the palette. The component appears in the **Диалоги** (Dialogs) list below the canvas.
 2. Select the component in the list. Fill in **Имя в Go** (Go name), **Заголовок диалога** (Dialog title), and **Шаблоны (по одному в строке)** (Patterns, one per line). For example, enter `*.json` as a pattern. Click **Применить свойства** (Apply properties), save the form, and update the bindings. The name `OpenDialog1` generates an `f.OpenDialog1` field of type `*ui.OpenDialog`.
 3. For a form with an `OpenButton` button and a `Status` label, add the following handler to `main.go` before `f.Run()`:
 
@@ -136,3 +136,34 @@ To connect a form manually, use the [Hello source](../../../examples/designer-he
 `SaveDialog.Show` selects a path for your code to write to. On cancellation, the result callback receives an empty path and `nil`.
 
 To open the dialog in a specific directory, set `ui.FileDialogOptions.InitialPath` to an absolute path ending in `/`, such as `/tmp/`, and pass the options to `f.OpenDialog1.SetOptions` before `f.Run()`. The call replaces all dialog options, so include the title and file patterns again if needed. See the [file dialog reference](../reference/components.md#file-dialogs) for callback rules and platform support.
+
+## Confirm a save on GTK4
+
+1. In the example application above, add another button with Go name `Ask` and caption “Save”. Choose `MessageDialog` in the palette. It appears under the canvas in **Диалоги** (Dialogs). The designer saves the form in v2 format.
+2. Set the Go name to `ConfirmSave`, the title to “File”, **Сообщение** (Message) to “Save changes?” and **Дополнительный текст** (Detail) to “You have unsaved changes”. Above the canvas, choose `MessageQuestion` for **Вид** (Kind) and `SaveDiscardCancel` for **Кнопки** (Buttons). Select `DialogCancel` for **Кнопка по умолчанию** (Default button) in the inspector.
+3. Click **Применить свойства** (Apply properties), **Сохранить** (Save) and **Обновить привязки** (Update bindings). Both standalone and project forms gain a `ConfirmSave` field of type `*ui.MessageDialog`. Your `main.go` stays intact.
+4. Import `"github.com/NetMoose/Golphi/ui"` in `main.go` and insert this handler before `return f.Run()`. It displays the selected action in the label. Your application handles writing the file.
+
+   ```go
+   f.Ask.SetOnClick(func() {
+       err := f.ConfirmSave.Show(func(result ui.DialogResult, err error) {
+           if err != nil {
+               f.Result.SetText(err.Error())
+               return
+           }
+           switch result {
+           case ui.DialogSave:
+               f.Result.SetText("Save")
+           case ui.DialogDiscard:
+               f.Result.SetText("Discard")
+           case ui.DialogCancel:
+               f.Result.SetText("Cancel")
+           }
+       })
+       if err != nil {
+           f.Result.SetText(err.Error())
+       }
+   })
+   ```
+
+5. Rebuild and run as above. Click Save and press Enter. The label should read `Cancel`. Open the dialog again and choose **Сохранить** (Save). The label should read `Save`.

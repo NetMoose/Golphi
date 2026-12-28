@@ -108,6 +108,9 @@ func (c *component) rebase() {
 }
 
 func (c *visual) place(bounds backend.Bounds, a Anchors) error {
+	if c.ownerRoot().closing {
+		return errClosing
+	}
 	r, _ := c.runtime.(*application)
 	if r != nil && !r.eventsRunning() {
 		return errors.New("ui: geometry transaction unavailable")

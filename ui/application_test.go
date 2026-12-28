@@ -173,7 +173,7 @@ func modelessLifecycle() {
 			queries++
 			settings.SetTitle("kept")
 			closed, err := settings.Close()
-			require(!closed && err != nil)
+			require(closed == CloseCancelled && err != nil)
 			return false
 		})
 		require(Post(func() { posted++ }) == nil)
@@ -193,11 +193,11 @@ func modelessLifecycle() {
 		require(clicks == 1)
 		settings.SetOnCloseQuery(func() bool { queries += 10; return false })
 		closed, err := settings.Close()
-		require(!closed && err == nil && queries == 11)
+		require(closed == CloseCancelled && err == nil && queries == 11)
 		settings.SetOnCloseQuery(nil)
 		d.inside = true
 		closed, err = settings.Close()
-		require(closed && err == nil && settings.Destroyed() && button.Destroyed() && d.live[peer])
+		require(closed == CloseAccepted && err == nil && settings.Destroyed() && button.Destroyed() && d.live[peer])
 		d.cb.Event(backend.Event{Kind: backend.Click, Peer: buttonPeer})
 		d.cb.Event(backend.Event{Kind: backend.CloseRequest, Peer: peer})
 		require(clicks == 1 && queries == 11)
@@ -211,7 +211,7 @@ func modelessLifecycle() {
 		other, hidden := NewForm(), NewForm()
 		for _, form := range []*Form{other, hidden} {
 			form.SetTitle("kept")
-			form.SetOnCloseQuery(func() bool { panic("secondary query during shutdown") })
+			form.SetOnCloseQuery(func() bool { queries++; return true })
 			require(app.Show(form) == nil)
 		}
 		r := main.runtime.(*application)
@@ -219,8 +219,8 @@ func modelessLifecycle() {
 		require(hidden.Hide() == nil)
 		require(Post(func() { panic("post ran after main close") }) == nil)
 		closed, err = main.Close()
-		require(closed && err == nil && Post(func() {}) != nil)
-		require(len(d.destroyed) == 2)
+		require(closed == CloseAccepted && err == nil && Post(func() {}) != nil)
+		require(queries == 13 && len(d.destroyed) == 2)
 	}
 	require(app.Run() == nil && d.loopCount == 1 && len(d.live) == 0 && len(d.destroyed) == 6)
 }
@@ -298,7 +298,7 @@ func modelessQueryPanic(programmatic bool) {
 		d.inside = true
 		if programmatic {
 			closed, err := secondary.Close()
-			require(!closed && err != nil)
+			require(closed == CloseCancelled && err != nil)
 		} else {
 			d.cb.Event(backend.Event{Kind: backend.CloseRequest, Peer: 3})
 		}

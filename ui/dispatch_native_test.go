@@ -53,7 +53,7 @@ func nativeDispatchScenario(stress bool) {
 	newDriver = func() backend.Driver { return d }
 	finish := func() {
 		ok, err := f.Close()
-		require(ok && err == nil)
+		require(ok == CloseAccepted && err == nil)
 	}
 
 	var clicks, firstPass, secondPass, posts, inputAt int

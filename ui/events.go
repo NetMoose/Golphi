@@ -44,7 +44,7 @@ func (c *component) setOnTextChange(handler func()) {
 
 func (c *component) eventsEnabled() bool {
 	return !c.Destroyed() && c.runtime != nil && c.runtime.eventsRunning() &&
-		c.attached()
+		c.attached() && !c.ownerRoot().closing
 }
 func (c *component) setText(text string) {
 	old := c.text
