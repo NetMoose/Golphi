@@ -73,7 +73,7 @@ func nativeModelessScenario() {
 					require(Post(func() {
 						edit.SetText("destroy before delivery")
 						require(changes == 1 && edit.Text() == "destroy before delivery")
-						if ok, err := settings.Close(); !ok || err != nil {
+						if ok, err := settings.Close(); ok != CloseAccepted || err != nil {
 							panic("settings close failed")
 						}
 						require(settings.Destroyed() && edit.Destroyed() && !edit.pending)
@@ -83,7 +83,7 @@ func nativeModelessScenario() {
 						hidden.SetOnCloseQuery(func() bool { panic("application exit asked a secondary window") })
 						require(app.Show(hidden) == nil && hidden.Hide() == nil)
 						ok, err := main.Close()
-						require(ok && err == nil && Post(func() {}) != nil)
+						require(ok == CloseAccepted && err == nil && Post(func() {}) != nil)
 						close(closed)
 					}) == nil)
 				})
@@ -112,7 +112,7 @@ func nativeModelessScenario() {
 							return false
 						})
 						ok, err := settings.Close()
-						require(!ok && err == nil && !settings.Destroyed())
+						require(ok == CloseCancelled && err == nil && !settings.Destroyed())
 						require(settings.Title() == "close was canceled")
 						settings.SetOnCloseQuery(nil)
 						require(changes == 0)

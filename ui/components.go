@@ -31,8 +31,7 @@ type Form struct {
 	resizable bool
 	minimum   backend.Bounds
 	component
-	onCloseQuery  func() bool
-	queryingClose bool
+	formClose
 }
 
 // Panel is a logical visual container without text or caption properties.
@@ -189,6 +188,9 @@ func (c *control) SetText(text string) { c.guardAlive(); c.setText(text) }
 func (c *visual) SetParent(parent Container) error {
 	c.guardAlive()
 	guardPreparationThread()
+	if c.ownerRoot().closing {
+		return errClosing
+	}
 	if parent != nil && reflect.ValueOf(parent).IsNil() {
 		parent = nil
 	}

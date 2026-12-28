@@ -48,7 +48,7 @@ func (d *eventDispatcher) popNotification() func() bool {
 // dispatch is entered from the outer native loop only. A synchronous close
 // query may reenter application code, but cannot start another deferred turn.
 func (r *application) dispatch() *backend.Panic {
-	if !r.eventsRunning() || r.dispatching || r.depth != 0 {
+	if !r.running || r.treeChanging || r.dispatching || r.depth != 0 {
 		return r.primary
 	}
 	r.dispatching = true
@@ -63,10 +63,18 @@ func (r *application) dispatch() *backend.Panic {
 // hasWork is sampled on the UI thread before blocking in the native loop.
 // A concurrent Post after this check wakes the loop through the driver.
 func (r *application) hasWork() bool {
-	return r.running && (r.pendingDestruction || len(r.notifications) > 0 || r.queue.Len() > 0)
+	return r.running && (len(r.closeWork) > 0 || r.pendingDestruction || len(r.notifications) > 0 || r.queue.Len() > 0)
 }
 
 func (r *application) turn() {
+	// Completion callbacks have their own snapshot. They must survive
+	// queue shutdown and never run inside the request that registered them.
+	if len(r.closeWork) > 0 && (r.closing || !r.ordinaryNext || (len(r.notifications) == 0 && r.queue.Len() == 0)) {
+		r.ordinaryNext = true
+		r.finishClosures()
+		return
+	}
+	r.ordinaryNext = false
 	// Both queues append at the tail. Canceled notifications keep their
 	// position until visited, so counts freeze eligibility without copying
 	// callbacks or releasing Post capacity before a task actually starts.
@@ -102,7 +110,7 @@ func (r *application) turn() {
 				notifications--
 				ran = r.popNotification()()
 			}
-			if !r.running {
+			if !r.running || r.closing {
 				return
 			}
 			r.cleanupPending()
@@ -110,7 +118,7 @@ func (r *application) turn() {
 				batch++
 				calls++
 			}
-			if !r.running || calls >= turnLimit || !now().Before(deadline) {
+			if !r.running || r.closing || calls >= turnLimit || !now().Before(deadline) {
 				return
 			}
 		}

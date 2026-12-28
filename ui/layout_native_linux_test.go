@@ -75,7 +75,7 @@ func nativeLayoutScenario() {
 			}()
 		case 2:
 			require(w == 640 && h == 420)
-			require(Post(func() { ok, err := f.Close(); require(ok && err == nil) }) == nil)
+			require(Post(func() { ok, err := f.Close(); require(ok == CloseAccepted && err == nil) }) == nil)
 		default:
 			panic("duplicate layout notification")
 		}

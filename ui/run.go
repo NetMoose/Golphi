@@ -207,6 +207,7 @@ type application struct {
 	form   *Form
 	driver backend.Driver
 	eventDispatcher
+	closeCoordinator
 	participants, created []*component
 	peers                 map[*component]backend.Peer
 	components            map[backend.Peer]*component
@@ -233,6 +234,7 @@ func (r *application) stop() {
 		postQueue.CompareAndSwap(r.queue, nil)
 	}
 	r.running = false
+	r.closeWork = nil
 	r.notifications = nil
 	for _, c := range r.participants {
 		c.cancelTextNotification()
@@ -280,11 +282,14 @@ func (r *application) componentDestroyed(c *component) {
 	// Resource release happens in outer dispatch or after native Run returns.
 }
 func (r *application) event(e backend.Event) {
-	if !r.running || r.treeChanging {
+	if !r.eventsRunning() {
 		return
 	}
 	c := r.components[e.Peer]
 	if c == nil || c.Destroyed() || r.bindingGenerations[e.Peer] != e.Generation {
+		return
+	}
+	if c.ownerRoot().closing {
 		return
 	}
 	if p := backend.Capture(func() {
@@ -295,7 +300,7 @@ func (r *application) event(e backend.Event) {
 			}
 		case backend.CloseRequest:
 			if c.form != nil {
-				_, _ = r.requestClose(c.form)
+				_, _ = c.form.Close()
 			}
 		case backend.Click:
 			c.nativeClick()
@@ -333,7 +338,7 @@ func (r *application) cleanupPending() {
 		r.driver.Quit()
 	}
 }
-func (r *application) eventsRunning() bool { return r.running && !r.treeChanging }
+func (r *application) eventsRunning() bool { return r.running && !r.treeChanging && !r.closing }
 func (r *application) syncText(c *component, text string) string {
 	p := r.peers[c]
 	if p == 0 {

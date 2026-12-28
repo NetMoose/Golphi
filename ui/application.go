@@ -53,7 +53,7 @@ func (a *Application) Show(f *Form) error {
 		return errors.New("ui: Show requires the UI thread")
 	}
 	r := a.runtime
-	if r == nil || !r.eventsRunning() {
+	if r == nil || !r.eventsRunning() || f.closing {
 		return errors.New("ui: Show requires a running application")
 	}
 	if f.runtime != nil {
@@ -116,32 +116,12 @@ func (f *Form) Hide() error {
 	return d.Hide(p)
 }
 
-// Close asks the current OnCloseQuery whether to close this form. It returns
-// false, nil when the query declines. Accepted closure of the main form stops
-// Run, which reports any failures encountered during shutdown.
-func (f *Form) Close() (closed bool, err error) {
-	f.guardAlive()
-	r, _, err := f.runningForm("Close")
-	if err != nil {
-		return false, err
-	}
-	return r.requestClose(f)
-}
-
-// SetOnCloseQuery replaces the form's close query. Passing nil allows closure
-// without asking. The handler returns true to accept the current request.
-func (f *Form) SetOnCloseQuery(handler func() bool) {
-	f.guardAlive()
-	guardPreparationThread()
-	f.onCloseQuery = handler
-}
-
 func (f *Form) runningForm(operation string) (*application, backend.Peer, error) {
 	if !uithread.IsUI() {
 		return nil, 0, errors.New("ui: " + operation + " requires the UI thread")
 	}
 	r, _ := f.runtime.(*application)
-	if r != nil && r.eventsRunning() {
+	if r != nil && r.eventsRunning() && !f.closing {
 		if p := r.formPeer(f); p != 0 {
 			return r, p, nil
 		}
@@ -154,29 +134,4 @@ func (r *application) formPeer(f *Form) backend.Peer {
 		return 0
 	}
 	return r.peers[&f.component]
-}
-
-func (r *application) requestClose(f *Form) (closed bool, err error) {
-	if f.queryingClose {
-		return false, errors.New("ui: close query already running")
-	}
-	if query := f.onCloseQuery; query != nil {
-		f.queryingClose = true
-		defer func() { f.queryingClose = false }()
-		if p := backend.Capture(func() { r.call(func() { closed = query() }) }); p != nil {
-			r.failure(p)
-			r.driver.Quit()
-			return false, &panicDiagnostic{phase: "callback", panic: p}
-		}
-		if !closed {
-			return false, nil
-		}
-	}
-	if f == r.form {
-		r.stop()
-		r.driver.Quit()
-	} else {
-		f.Destroy()
-	}
-	return true, nil
 }

@@ -125,3 +125,23 @@ See the [runtime](../../../openspec/specs/native-ui-runtime/spec.md), [Post](../
 Open the dialog on the UI thread while the form is running. GTK4 allows one active request at a time. A startup error is returned immediately, including `ui.ErrFileDialogUnsupported` when the backend has no chooser. After a successful start, `done(path, err)` runs on the UI thread with a path, an error, or `("", nil)` on cancellation. Application shutdown or destruction of the relevant form or component suppresses the call to `done`.
 
 See the [file dialog contract](../../../openspec/specs/native-file-dialogs/spec.md), [form documents](../../../openspec/specs/form-documents/spec.md), and the [designer walkthrough](../guides/form-designer.md).
+
+## Closing a window
+
+On the UI thread, use `result, err := form.Close()` and compare the result with
+`ui.CloseAccepted`, `ui.CloseCancelled` or `ui.ClosePending` (formerly a boolean).
+The window close button uses the same handler. `SetOnCloseQuery(func() bool)`
+and `SetOnCloseRequest(func(*ui.CloseRequest))` replace each other. Passing
+`nil` allows closing. Call `Accept()`, `Cancel()` or `Defer()` on the request.
+Returning without a decision cancels. After deferral, resolve once on the UI
+thread. Repeated requests join the pending decision. Recursive calls on the
+same form during the query return an error.
+
+`form.CloseAsync(func(ui.CloseResult, error))` reports the final decision.
+A launch error means no callback. Callbacks run in registration order after
+the current callback returns, before automatic destruction. Explicit
+`Destroy()` immediately invalidates the request and skips remaining callbacks
+for that form. A panic stops delivery. Cleanup failures reach `app.Run()`.
+During an accepted local close the window permits reads and silent value
+writes only, plus destruction. Another Close returns CloseAccepted. Other
+windows continue running.

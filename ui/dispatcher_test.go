@@ -34,7 +34,7 @@ func dispatchBoundaries() {
 		b.SetOnClick(func() {
 			require(r.depth == 1)
 			ok, err := f.Close()
-			require(!ok && err == nil && r.depth == 1 && !changed && e.Text() == "query")
+			require(ok == CloseCancelled && err == nil && r.depth == 1 && !changed && e.Text() == "query")
 			b.Destroy()
 			require(r.dispatch() == nil && !ran && r.peers[&b.component] != 0)
 		})

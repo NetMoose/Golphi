@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/NetMoose/Golphi/ui"
 )
 
 // Enter Run on the startup thread in an isolated process.
@@ -72,7 +74,7 @@ func comparePreview() error {
 		fmt.Printf("%dx%d matched %d controls\n", w, h, len(controls))
 		matched++
 		if matched == 2 {
-			if ok, err := f.Close(); err != nil || !ok {
+			if ok, err := f.Close(); err != nil || ok != ui.CloseAccepted {
 				panic("close failed")
 			}
 			return
