@@ -17,6 +17,10 @@ import (
 
 type api struct {
 	controlsAPI
+	overlayNew                                func() uintptr
+	overlayAdd                                func(uintptr, uintptr)
+	overlayClip                               func(uintptr, uintptr, int32)
+	mapped                                    func(uintptr) int32
 	allocate                                  func(uintptr, int32, int32, int32, uintptr)
 	computeBounds                             func(uintptr, uintptr, *[4]float32) int32
 	translate                                 func(uintptr, *[2]float32) uintptr
@@ -41,7 +45,7 @@ type api struct {
 	windowSize                             func(uintptr, int32, int32)
 	resizable                              func(uintptr, int32)
 	size                                   func(uintptr, int32, int32)
-	put                                    func(uintptr, uintptr, float64, float64)
+	put, move                              func(uintptr, uintptr, float64, float64)
 	remove                                 func(uintptr, uintptr)
 	title, editText, buttonText, labelText func(uintptr, string)
 	getTitle, getEdit, getButton, getLabel func(uintptr) string
@@ -55,18 +59,18 @@ type api struct {
 	iteration                              func(uintptr, int32) int32
 }
 type peer struct {
-	handle, fixed   uintptr
-	content, buffer uintptr
-	signalObject    uintptr
-	kind            backend.Kind
-	parent          backend.Peer
-	bounds          backend.Bounds
-	generation      uint64
-	signal          uint64
-	token           uintptr
-	memoQueued      bool
-	memoWriting     bool
-	canvas          *nativeDesignerSurface
+	handle, fixed, client uintptr
+	content, buffer       uintptr
+	signalObject          uintptr
+	kind                  backend.Kind
+	parent                backend.Peer
+	bounds                backend.Bounds
+	generation            uint64
+	signal                uint64
+	token                 uintptr
+	memoQueued            bool
+	memoWriting           bool
+	canvas                *nativeDesignerSurface
 }
 type driver struct {
 	fenced        bool
@@ -79,6 +83,7 @@ type driver struct {
 
 	api           api
 	library       uintptr
+	resizable     map[backend.Peer]*peer
 	peers         map[backend.Peer]*peer
 	next          backend.Peer
 	callbacks     backend.Callbacks
@@ -196,6 +201,7 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 		return errors.New("GTK driver already initialized or closed")
 	}
 	d.callbacks = c
+	d.resizable = make(map[backend.Peer]*peer)
 	d.peers = make(map[backend.Peer]*peer)
 	lib, e := purego.Dlopen("libgtk-4.so.1", purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if e != nil {
@@ -214,6 +220,8 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 		p any
 		n string
 	}{
+		{&a.overlayNew, "gtk_overlay_new"}, {&a.overlayAdd, "gtk_overlay_add_overlay"}, {&a.overlayClip, "gtk_overlay_set_clip_overlay"},
+		{&a.move, "gtk_fixed_move"}, {&a.mapped, "gtk_widget_get_mapped"},
 		{&a.allocate, "gtk_widget_allocate"}, {&a.computeBounds, "gtk_widget_compute_bounds"}, {&a.translate, "gsk_transform_translate"}, {&a.width, "gtk_widget_get_width"}, {&a.height, "gtk_widget_get_height"}, {&a.editableDelegate, "gtk_editable_get_delegate"}, {&a.scrollNew, "gtk_scrolled_window_new"}, {&a.scrollChild, "gtk_scrolled_window_set_child"}, {&a.scrollPolicy, "gtk_scrolled_window_set_policy"}, {&a.scrollGetChild, "gtk_scrolled_window_get_child"}, {&a.scrollFocus, "gtk_viewport_set_scroll_to_focus"}, {&a.widgetParent, "gtk_widget_get_parent"}, {&a.windowFocus, "gtk_window_get_focus"}, {&a.setFocus, "gtk_window_set_focus"}, {&a.selectRegion, "gtk_editable_select_region"}, {&a.position, "gtk_editable_get_position"}, {&a.selection, "gtk_editable_get_selection_bounds"}, {&a.initCheck, "gtk_init_check"}, {&a.windowNew, "gtk_window_new"}, {&a.fixedNew, "gtk_fixed_new"}, {&a.entryNew, "gtk_entry_new"}, {&a.buttonNew, "gtk_button_new_with_label"}, {&a.labelNew, "gtk_label_new"},
 		{&a.refSink, "g_object_ref_sink"}, {&a.unref, "g_object_unref"}, {&a.windowDestroy, "gtk_window_destroy"}, {&a.windowChild, "gtk_window_set_child"}, {&a.windowSize, "gtk_window_set_default_size"}, {&a.resizable, "gtk_window_set_resizable"}, {&a.size, "gtk_widget_set_size_request"}, {&a.put, "gtk_fixed_put"}, {&a.remove, "gtk_fixed_remove"},
 		{&a.title, "gtk_window_set_title"}, {&a.editText, "gtk_editable_set_text"}, {&a.buttonText, "gtk_button_set_label"}, {&a.labelText, "gtk_label_set_text"}, {&a.getTitle, "gtk_window_get_title"}, {&a.getEdit, "gtk_editable_get_text"}, {&a.getButton, "gtk_button_get_label"}, {&a.getLabel, "gtk_label_get_text"},
@@ -311,14 +319,36 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 	id := d.next
 	d.peers[id] = p
 	if c.Kind == backend.Form {
+		// Overlay children do not contribute to GTK's minimum requisition.
+		// Clip the fixed canvas to the client even when a native control
+		// needs more space than the application's explicit minimum.
+		p.client = a.overlayNew()
+		if p.client == 0 {
+			_ = d.Destroy(id)
+			return 0, errors.New("GTK client creation failed")
+		}
+		a.windowChild(p.handle, p.client)
 		p.fixed = a.fixedNew()
 		if p.fixed == 0 {
 			_ = d.Destroy(id)
 			return 0, errors.New("GTK fixed creation failed")
 		}
-		a.windowChild(p.handle, p.fixed)
+		a.overlayAdd(p.client, p.fixed)
+		a.overlayClip(p.client, p.fixed, 1)
 		a.windowSize(p.handle, int32(c.Bounds.Width), int32(c.Bounds.Height))
-		a.resizable(p.handle, 0)
+		if c.Resizable {
+			a.resizable(p.handle, 1)
+			if min := c.MinClientSize; min != (backend.Bounds{}) {
+				if err := validDimensions(min); err != nil {
+					_ = d.Destroy(id)
+					return 0, err
+				}
+				a.size(p.client, int32(min.Width), int32(min.Height))
+			}
+			d.resizable[id] = p
+		} else {
+			a.resizable(p.handle, 0)
+		}
 	} else {
 		if c.Kind == backend.Panel {
 			p.fixed = a.fixedNew()
@@ -397,6 +427,7 @@ func (d *driver) Destroy(id backend.Peer) error {
 		return nil
 	}
 	delete(d.peers, id)
+	delete(d.resizable, id)
 	if p.canvas != nil {
 		p.canvas.close()
 		p.canvas = nil
@@ -530,6 +561,10 @@ func (d *driver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 	for !d.quit {
 		d.releaseRetired()
 		d.pending.Swap(false)
+		d.deliverClientSizes()
+		if d.quit {
+			break
+		}
 		d.deliverMemoChanges()
 		if d.quit {
 			break

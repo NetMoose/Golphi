@@ -52,6 +52,12 @@ if err := body.SetAnchors(ui.AnchorLeft | ui.AnchorTop | ui.AnchorRight | ui.Anc
 
 Pass nonnegative coordinates and positive dimensions to setters. Invalid arguments, destroyed controls and calls off the UI thread during execution panic. Win32 supports fixed windows. Configuring resizing or a minimum on Win32 fails at startup or first show. Changing live anchors or bounds returns an error from the setter. Successful rollback preserves state. Failed rollback or layout failure during native resizing stops the application with an error.
 
+### When OnResize runs
+
+Use `SetOnResize(func())` on a `Form` or `Panel`. The first notification follows initial layout. Subsequent notifications require a size change. A handler can already read the updated child rectangles. Moving a control without resizing it or changing only its flags does not trigger a resize.
+
+The dispatcher visits pending containers depth first, parents before children and siblings in creation order. It accounts for moves during a turn. New notifications wait for the next turn, including changes to an already visited panel. The usual callback and time budgets apply. Multiple pending changes produce one call with the final size. Returning to the original size cancels the change notification. Replacing a handler redirects pending delivery. Passing `nil`, detaching or destroying the component cancels it.
+
 ## Properties and events
 
 `Button.SetOnClick(func())` and `SetOnChange(func())` each set one replaceable handler. Passing `nil` disables the event. `Edit` and `Memo` use `Text()` and `SetText(string)`. Preparing a subtree and creating its native controls are silent. On an effective text change, the handler sees the new text. Outside application callbacks, an initial text change calls an installed `OnChange` synchronously when no notification is pending. Inside any handler, dialog completion or `Post` function, text changes immediately. Each field coalesces changes until delivery after the outer callback returns. Returning to the original text suppresses the notification. A replacement handler receives any pending notification. Disabling the handler, detachment, destruction, and shutdown cancel pending text notifications. A direct move between attached containers preserves them.
