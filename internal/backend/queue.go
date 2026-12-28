@@ -6,8 +6,9 @@ import (
 )
 
 var (
-	ErrNotRunning = errors.New("backend queue is not running")
-	ErrNilTask    = errors.New("backend queue task is nil")
+	ErrNotRunning    = errors.New("backend queue is not running")
+	ErrNilTask       = errors.New("backend queue task is nil")
+	ErrPostQueueFull = errors.New("backend post queue is full")
 )
 
 // Queue owns all posted Go work. The native backend only wakes the UI loop.
@@ -18,13 +19,23 @@ type Queue struct {
 	mu                         sync.Mutex
 	wake                       func() error
 	tasks                      []func()
+	capacity                   int
 	open, stopped, dispatching bool
 }
 
 // NewQueue requires a nonblocking, thread-safe wake that never dispatches Go
 // work inline and never calls back into this Queue. It must remain valid until
 // Stop returns. A failed wake must not imply that a task has been accepted.
-func NewQueue(wake func() error) *Queue { return &Queue{wake: wake} }
+func NewQueue(wake func() error) *Queue { return NewQueueWithCapacity(wake, 0) }
+
+// NewQueueWithCapacity uses the same wake contract as NewQueue. Zero capacity
+// selects the application default. Storage grows only as tasks are admitted.
+func NewQueueWithCapacity(wake func() error, capacity int) *Queue {
+	if capacity == 0 {
+		capacity = 1024
+	}
+	return &Queue{wake: wake, capacity: capacity}
+}
 
 // Open is called once native preparation is complete; Stop is irreversible.
 func (q *Queue) Open() {
@@ -45,6 +56,9 @@ func (q *Queue) Post(fn func()) error {
 	defer q.mu.Unlock()
 	if !q.open {
 		return ErrNotRunning
+	}
+	if len(q.tasks) >= q.capacity {
+		return ErrPostQueueFull
 	}
 	if err := q.wake(); err != nil {
 		return err

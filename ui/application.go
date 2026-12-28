@@ -9,12 +9,26 @@ import (
 
 // Application runs a main form and any modeless forms in one native event loop.
 type Application struct {
-	main    *Form
-	runtime *application
+	main              *Form
+	runtime           *application
+	postQueueCapacity int
 }
 
 // NewApplication prepares an application without creating native resources.
 func NewApplication() *Application { return &Application{} }
+
+// SetPostQueueCapacity limits accepted Post tasks waiting to start (default
+// 1024). A running task no longer counts toward the limit. The method panics
+// if n is nonpositive or a Run attempt has passed validation in this process.
+func (a *Application) SetPostQueueCapacity(n int) {
+	if n <= 0 {
+		panic("ui: Post queue capacity must be positive")
+	}
+	if runUsed.Load() {
+		panic("ui: cannot change Post queue capacity once Run has started")
+	}
+	a.postQueueCapacity = n
+}
 
 // SetMainForm assigns the main form before Run. Passing nil clears the assignment.
 func (a *Application) SetMainForm(f *Form) {

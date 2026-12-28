@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -60,13 +61,16 @@ func main() {
 		}
 		time.AfterFunc(3*time.Second, func() {
 			// A timer goroutine can request work on the still-active UI loop.
-			_ = ui.Post(func() {
+			err := ui.Post(func() {
 				if err := app.Show(mainForm); err != nil {
 					status.SetText(err.Error())
 					return
 				}
 				status.SetText("Main window restored by Post.")
 			})
+			if err != nil && !errors.Is(err, ui.ErrNotRunning) {
+				fmt.Fprintln(os.Stderr, "Cannot queue window restore:", err)
+			}
 		})
 	})
 

@@ -45,6 +45,21 @@ Importing `ui` locks the startup thread. Build the tree and call `form.Run()` fr
 
 `ui.Post(func()) error` accepts a non-nil function from any goroutine from the time the window is ready until shutdown starts. A `nil` result confirms queue admission, and the task can still be canceled before it starts. Functions run sequentially on the UI thread. Sequential admissions preserve FIFO, including a nested submission that joins the queue. Destroying a captured component leaves the task queued, so check `Destroyed()` before using the component.
 
+The queue holds 1024 waiting tasks by default. Call `app.SetPostQueueCapacity(256)` before `app.Run()` to change the limit. A nonpositive capacity or a call after startup validation passes causes a panic. A rejected Run attempt still allows configuration. `form.Run()` uses the default. Starting a task frees a slot. Notifications and cleanup use no slots.
+
+`Post` checks for `ui.ErrNilTask`, `ui.ErrNotRunning` and `ui.ErrPostQueueFull` in that order. A wake failure also rejects the task. The caller never waits for space. For an optional status update, you can drop intermediate results when the queue is full.
+
+```go
+err := ui.Post(func() {
+    if !status.Destroyed() {
+        status.SetText(progress)
+    }
+})
+if err != nil && !errors.Is(err, ui.ErrPostQueueFull) {
+    log.Print(err)
+}
+```
+
 Closing the main window or shutting down after a failure closes the queue and cancels work that has yet to start. The current call can finish. On normal exit, `Run` returns `nil` if cleanup succeeds. After startup failure or a panic in an application callback or Post function, `Run` returns the original cause and the collected cleanup diagnostics. Failure of one cleanup operation still allows independent operations to be attempted. The public diagnostic error format remains open.
 
 See the [runtime](../../../openspec/specs/native-ui-runtime/spec.md), [Post](../../../openspec/specs/post-dispatch/spec.md), and [application failure](../../../openspec/specs/application-failure/spec.md) contracts.

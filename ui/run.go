@@ -64,7 +64,7 @@ func (a *Application) Run() (err error) {
 		err = errors.Join(err, errors.Join(r.failures...))
 	}()
 	r.driver = newDriver()
-	r.queue = backend.NewQueue(r.driver.Wake)
+	r.queue = backend.NewQueueWithCapacity(r.driver.Wake, a.postQueueCapacity)
 	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure}); err != nil || r.failed {
 		return err
 	}
