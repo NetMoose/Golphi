@@ -81,6 +81,8 @@ type driver struct {
 	memoQueue     []uintptr
 	fileAPI       *fileDialogAPI
 	fileRequest   *fileDialogRequest
+	messageAPI    *messageDialogAPI
+	messages      map[backend.Peer]*messageRequest
 
 	api           api
 	library       uintptr
@@ -446,6 +448,9 @@ func (d *driver) Destroy(id backend.Peer) error {
 		}
 	}
 	if p.kind == backend.Form {
+		if req := d.messages[id]; req != nil {
+			req.close()
+		}
 		if d.fileRequest != nil && d.fileRequest.parent == id {
 			d.cancelFileDialog()
 		}

@@ -21,11 +21,12 @@ import (
 const defaultPath = "main.form.json"
 
 type window struct {
+	messageInspector
 	layoutInspector
 	editor
 	form, prompt                                   *ui.Form
 	app                                            *ui.Application
-	closing                                        bool
+	closing, closePromptPending                    bool
 	projectPanel                                   *ui.Panel
 	projectList                                    *ui.ListBox
 	saveAs, errorDetails                           *ui.Button
@@ -128,10 +129,11 @@ func (w *window) build(form *ui.Form) {
 	w.fileName = label(form, 536, 14, 462, "")
 	w.buildProjectPanel()
 	w.buildLayoutInspector()
+	w.buildMessageInspector()
 
 	label(form, 10, 63, 106, "Палитра")
 	for i, kind := range forms.Kinds() {
-		button(form, 10, 96+i*41, 106, kind, w.action(func() {
+		button(form, 2, 96+i*41, 122, kind, w.action(func() {
 			if w.minimum {
 				w.report(errPreview, "")
 				return
@@ -140,9 +142,9 @@ func (w *window) build(form *ui.Form) {
 			w.update(nil, "Контрол добавлен.")
 		}))
 	}
-	label(form, 540, 586, 200, "Файловые диалоги")
+	label(form, 480, 586, 260, "Диалоги")
 	w.dialogs = ui.NewListBox(form)
-	w.dialogs.SetBounds(540, 612, 200, 52)
+	w.dialogs.SetBounds(480, 612, 260, 52)
 	w.dialogs.SetOnChange(func() {
 		if w.prompt != nil {
 			if err := w.refreshDialogs(); err != nil {
@@ -157,10 +159,10 @@ func (w *window) build(form *ui.Form) {
 		w.drag.active = false
 		w.update(nil, "")
 	})
-	button(form, 126, 603, 188, "Создать Go-каркас", w.action(func() {
+	button(form, 66, 603, 188, "Создать Go-каркас", w.action(func() {
 		w.generateScaffold(true)
 	}))
-	button(form, 326, 603, 206, "Обновить привязки", w.action(func() {
+	button(form, 266, 603, 206, "Обновить привязки", w.action(func() {
 		w.generateScaffold(false)
 	}))
 	w.status = label(form, 10, 664, 1040, "")
@@ -241,11 +243,11 @@ func (w *window) refreshInspector() error {
 		return err
 	}
 	i := w.controlIndex(w.selected)
-	fileDialog := i >= 0 && forms.IsFileDialog(w.doc.Controls[i].Kind)
-	if err := w.refreshLayout(i, fileDialog); err != nil {
+	dialog := i >= 0 && forms.IsDialog(w.doc.Controls[i].Kind)
+	if err := w.refreshLayout(i, dialog); err != nil {
 		return err
 	}
-	if err := w.attachGeometryEditors(!fileDialog && !w.minimum); err != nil {
+	if err := w.attachGeometryEditors(!dialog && !w.minimum); err != nil {
 		return err
 	}
 	if i >= 0 {
@@ -253,7 +255,7 @@ func (w *window) refreshInspector() error {
 		w.selection.SetText(c.Kind)
 		w.id.SetText(c.ID)
 		w.goName.SetText(c.GoName)
-		if fileDialog {
+		if dialog {
 			w.captionLabel.SetText("Заголовок диалога")
 			w.caption.SetText(c.Text)
 			return w.refreshExtended(c)
@@ -282,7 +284,7 @@ func (w *window) refreshDialogs() error {
 	var ids, labels []string
 	selected := -1
 	for _, c := range w.doc.Controls {
-		if forms.IsFileDialog(c.Kind) {
+		if forms.IsDialog(c.Kind) {
 			if c.ID == w.selected {
 				selected = len(ids)
 			}
@@ -322,6 +324,9 @@ func (w *window) attachGeometryEditors(show bool) error {
 }
 
 func (w *window) refreshExtended(c forms.Control) error {
+	if err := w.refreshMessage(c); err != nil {
+		return err
+	}
 	var memoParent, checkParent ui.Container
 	var multiline, label string
 	switch c.Kind {
@@ -341,6 +346,10 @@ func (w *window) refreshExtended(c forms.Control) error {
 		label = "Начальный текст"
 		w.captionLabel.SetText("Текст — в поле ниже")
 		w.caption.SetText("")
+	case "MessageDialog":
+		memoParent = w.form
+		multiline = c.Detail
+		label = "Дополнительный текст"
 	case "OpenDialog", "SaveDialog":
 		memoParent = w.form
 		multiline = formatItemLines(c.Patterns)
@@ -419,7 +428,7 @@ func (w *window) editedDocument() (*forms.Document, error) {
 	} else {
 		next.Controls = append([]forms.Control(nil), next.Controls...)
 		c := &next.Controls[i]
-		if !w.minimum && !forms.IsFileDialog(c.Kind) {
+		if !w.minimum && !forms.IsDialog(c.Kind) {
 			value, err := parseGeometry(w.geometry.Text(), 4)
 			if err != nil {
 				return nil, err
@@ -431,6 +440,10 @@ func (w *window) editedDocument() (*forms.Document, error) {
 			c.X, c.Y, c.Width, c.Height = value[0], value[1], value[2], value[3]
 		}
 		c.GoName = w.goName.Text()
+		if c.Kind == "MessageDialog" {
+			w.readMessage(c)
+			c.Detail = w.multiline.Text()
+		}
 		if err := applyControlProperties(c, w.caption.Text(), w.multiline.Text(), w.checked.Checked()); err != nil {
 			return nil, err
 		}

@@ -161,3 +161,33 @@ if err != nil && !errors.Is(err, ui.ErrPostQueueFull) {
 обычные уведомления отменяются. В завершающих обработчиках доступны живая
 форма и тихая запись значений. Show, Hide, запуск диалогов, новые CloseAsync,
 изменение геометрии и перенос компонентов возвращают ошибку.
+
+### Подтверждение закрытия на GTK4
+
+У формы может быть открыто одно окно MessageDialog. Кнопки подписаны
+по-русски. Доступны наборы `OK`, `OKCancel`, `YesNo`, `YesNoCancel` и
+`SaveDiscardCancel`. По умолчанию Enter выбирает первую кнопку. Escape
+и крестик возвращают `DialogCancel`. На Win32 показ возвращает
+`ui.ErrMessageDialogUnsupported`. При ошибке запуска вызова результата
+не будет, поэтому после Defer нужно сразу отменить запрос. В примере
+`save()` возвращает ошибку, если сохранить данные не удалось.
+
+```go
+form.SetOnCloseRequest(func(q *ui.CloseRequest) {
+    q.Defer()
+    err := form.MessageDialog(ui.MessageDialogOptions{
+        Message: "Сохранить изменения?", Kind: ui.MessageQuestion,
+        Buttons: ui.SaveDiscardCancel, DefaultButton: ui.DialogCancel,
+    }, func(choice ui.DialogResult, err error) {
+        if err == nil && (choice == ui.DialogDiscard ||
+            (choice == ui.DialogSave && save() == nil)) {
+            q.Accept()
+        } else {
+            q.Cancel()
+        }
+    })
+    if err != nil {
+        q.Cancel()
+    }
+})
+```

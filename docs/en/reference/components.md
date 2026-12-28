@@ -161,3 +161,32 @@ After all approvals Post returns `ui.ErrNotRunning`. Pending tasks and ordinary
 notifications are cancelled. Final callbacks can read live properties and
 write values silently. Show, Hide, launching dialogs, new CloseAsync calls,
 geometry changes and reparenting return errors.
+
+### Confirm closing on GTK4
+
+Each form supports one open MessageDialog. Button labels are in Russian.
+Choose `OK`, `OKCancel`, `YesNo`, `YesNoCancel` or `SaveDiscardCancel`.
+Enter defaults to the first button. Escape and window dismissal return
+`DialogCancel`. On Win32 the call returns `ui.ErrMessageDialogUnsupported`.
+A launch error means no result callback, so cancel the deferred request
+immediately. Here `save()` returns an error if saving fails.
+
+```go
+form.SetOnCloseRequest(func(q *ui.CloseRequest) {
+    q.Defer()
+    err := form.MessageDialog(ui.MessageDialogOptions{
+        Message: "Save changes?", Kind: ui.MessageQuestion,
+        Buttons: ui.SaveDiscardCancel, DefaultButton: ui.DialogCancel,
+    }, func(choice ui.DialogResult, err error) {
+        if err == nil && (choice == ui.DialogDiscard ||
+            (choice == ui.DialogSave && save() == nil)) {
+            q.Accept()
+        } else {
+            q.Cancel()
+        }
+    })
+    if err != nil {
+        q.Cancel()
+    }
+})
+```

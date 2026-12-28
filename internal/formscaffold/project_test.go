@@ -71,7 +71,7 @@ func TestGenerateProjectBuildsSavedForms(t *testing.T) {
 	root, path := makeProjectFixture(t)
 	saveProjectFixture(t, root, "Settings", projectFormFixture{projectMainSource, "Home"}, projectFormFixture{projectSecondSource, "Settings"})
 	// Exercise a v2 form alongside v1 under the unchanged v1 manifest.
-	writeTestFile(t, filepath.Join(root, projectMainSource), []byte(`{"version":2,"width":400,"height":200,"resizable":true,"minClientSize":{"width":320,"height":120},"controls":[{"kind":"Button","id":"open","goName":"Open","width":120,"height":36,"anchors":["bottom","right"]}]}`))
+	writeTestFile(t, filepath.Join(root, projectMainSource), []byte(`{"version":2,"width":400,"height":200,"resizable":true,"minClientSize":{"width":320,"height":120},"controls":[{"kind":"Button","id":"open","goName":"Open","width":120,"height":36,"anchors":["bottom","right"]},{"kind":"MessageDialog","id":"ask","goName":"ConfirmSave","message":"Save?"}]}`))
 	original := readTestFile(t, filepath.Join(root, projectSecondSource))
 	result, err := GenerateProject(path, true)
 	if err != nil || len(result.BindingsPaths) != 2 || !result.MainCreated || !result.EmbedCreated {
@@ -101,7 +101,9 @@ func TestConstructors(t *testing.T) {
 	if home.Open.Parent() != home.Form || settings.Name.Parent() != settings.Form {
 		t.Fatal("wrong control bindings")
 	}
-	if home.Open.Anchors()!=ui.AnchorRight|ui.AnchorBottom {t.Fatal("anchors not applied")}
+	if home.ConfirmSave.Owner()!=home.Form {t.Fatal("wrong message dialog owner")}
+ home.Open.SetOnClick(func(){_ = home.ConfirmSave.Show(func(ui.DialogResult, error){})})
+ if home.Open.Anchors()!=ui.AnchorRight|ui.AnchorBottom {t.Fatal("anchors not applied")}
  if got,_,_,_ := settings.Name.Bounds(); got != %d {
 		t.Fatalf("saved X = %%d", got)
 	}

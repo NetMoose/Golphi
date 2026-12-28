@@ -240,3 +240,51 @@ func TestInvalidFileDialogProperties(t *testing.T) {
 type failingWriter struct{ err error }
 
 func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestMessageDialogDocument(t *testing.T) {
+	c := forms.Control{ID: "ask", GoName: "ConfirmSave", Kind: "MessageDialog", Text: "Файл", Message: "Сохранить?", Detail: "A\nB", MessageKind: ui.MessageQuestion, Buttons: ui.SaveDiscardCancel, DefaultButton: ui.DialogCancel}
+	d := forms.Document{Version: 2, Width: 400, Height: 200, Controls: []forms.Control{c}}
+	var data bytes.Buffer
+	if err := d.Write(&data); err != nil {
+		t.Fatal(err)
+	}
+	_, control, _ := strings.Cut(data.String(), `"controls":`)
+	for _, key := range []string{"parent", "x", "y", "width", "height", "anchors"} {
+		if strings.Contains(control, `"`+key+`":`) {
+			t.Fatalf("unexpected %s in %s", key, control)
+		}
+	}
+	doc, err := forms.Read(&data)
+	if err != nil || !reflect.DeepEqual(&d, doc) {
+		t.Fatalf("round trip: %+v %v", doc, err)
+	}
+	f, controls, err := doc.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Destroy()
+	dialog := controls["ask"].(*ui.MessageDialog)
+	want := ui.MessageDialogOptions{Title: c.Text, Message: c.Message, Detail: c.Detail, Kind: c.MessageKind, Buttons: c.Buttons, DefaultButton: c.DefaultButton}
+	if dialog.Owner() != f || dialog.Parent() != nil || dialog.Options() != want {
+		t.Fatalf("wrong dialog: %+v", dialog.Options())
+	}
+	for _, change := range []func(*forms.Control){
+		func(c *forms.Control) { c.DefaultButton = ui.DialogNo },
+		func(c *forms.Control) { c.Anchors = []string{} },
+		func(c *forms.Control) { c.Parent = "panel" },
+		func(c *forms.Control) { c.Width = 10 },
+		func(c *forms.Control) { c.Patterns = []string{"*.txt"} },
+		func(c *forms.Control) { c.Kind = "SaveDialog" },
+	} {
+		d.Controls[0] = c
+		change(&d.Controls[0])
+		if form, index, err := d.Build(); err == nil || !strings.Contains(err.Error(), "controls[0]") || form != nil || index != nil {
+			t.Fatalf("invalid dialog %+v: %v", d.Controls[0], err)
+		}
+	}
+	d.Controls[0] = c
+	d.Version = 1
+	if err := d.Validate(); err == nil {
+		t.Fatal("v1 accepted MessageDialog")
+	}
+}

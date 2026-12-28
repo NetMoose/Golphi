@@ -11,6 +11,8 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/NetMoose/Golphi/ui"
 )
 
 // CurrentVersion is the newest document version supported by this package.
@@ -38,24 +40,33 @@ type Document struct {
 // by ID or is empty for the form. Bounds are relative to that parent in logical
 // units. Items and SelectedIndex apply to ComboBox and ListBox. A nil
 // SelectedIndex leaves the list unselected. A nil Checked means unchecked.
-// For file dialogs, Parent is empty, bounds are zero, Text is the title, and
-// Patterns optionally filters filenames.
+// For dialogs, Parent is empty, bounds are zero, Text is the title, and
+// Patterns optionally filters filenames for file dialogs.
 type Control struct {
 	ID            string   `json:"id"`
 	GoName        string   `json:"goName,omitempty"`
 	Kind          string   `json:"kind"`
 	Parent        string   `json:"parent,omitempty"`
 	Text          string   `json:"text,omitempty"`
-	X             int      `json:"x"`
-	Y             int      `json:"y"`
-	Width         int      `json:"width"`
-	Height        int      `json:"height"`
+	X             int      `json:"x,omitempty"`
+	Y             int      `json:"y,omitempty"`
+	Width         int      `json:"width,omitempty"`
+	Height        int      `json:"height,omitempty"`
 	Checked       *bool    `json:"checked,omitempty"`
 	Items         []string `json:"items,omitempty"`
 	SelectedIndex *int     `json:"selectedIndex,omitempty"`
 	// A nil slice means left and top. An empty array explicitly removes all anchors.
-	Anchors  []string `json:"anchors,omitzero"`
-	Patterns []string `json:"patterns,omitempty"`
+	Anchors       []string          `json:"anchors,omitzero"`
+	Patterns      []string          `json:"patterns,omitempty"`
+	Message       string            `json:"message,omitempty"`
+	Detail        string            `json:"detail,omitempty"`
+	MessageKind   ui.MessageKind    `json:"messageKind,omitempty"`
+	Buttons       ui.MessageButtons `json:"buttons,omitempty"`
+	DefaultButton ui.DialogResult   `json:"defaultButton,omitempty"`
+}
+
+func (c Control) messageOptions() ui.MessageDialogOptions {
+	return ui.MessageDialogOptions{Title: c.Text, Message: c.Message, Detail: c.Detail, Kind: c.MessageKind, Buttons: c.Buttons, DefaultButton: c.DefaultButton}
 }
 
 // Read decodes and validates a single JSON form document.
@@ -172,6 +183,9 @@ func (d *Document) Validate() error {
 			return fmt.Errorf("controls[%d].id: duplicate %q (already used by controls[%d])", i, c.ID, previous)
 		}
 		ids[c.ID] = i
+		if d.Version == 1 && c.Kind == "MessageDialog" {
+			return fmt.Errorf("controls[%d].kind: MessageDialog requires version 2", i)
+		}
 		if d.Version == 1 && c.Anchors != nil {
 			return fmt.Errorf("controls[%d].anchors: requires version 2", i)
 		}
@@ -191,7 +205,7 @@ func (c Control) validate() error {
 		return fmt.Errorf("kind: unsupported control type %q", c.Kind)
 	}
 	if c.Anchors != nil {
-		if def.newDialog != nil {
+		if IsDialog(c.Kind) {
 			return fmt.Errorf("anchors: %s has no visual bounds", c.Kind)
 		}
 		if _, err := c.AnchorFlags(); err != nil {
@@ -218,7 +232,10 @@ func (c Control) validate() error {
 	if c.SelectedIndex != nil && (*c.SelectedIndex < 0 || *c.SelectedIndex >= len(c.Items)) {
 		return fmt.Errorf("selectedIndex: %d is out of range for %d items", *c.SelectedIndex, len(c.Items))
 	}
-	if def.newDialog != nil {
+	if c.Kind != "MessageDialog" && (c.Message != "" || c.Detail != "" || c.MessageKind != 0 || c.Buttons != 0 || c.DefaultButton != 0) {
+		return fmt.Errorf("message options: %s has no message properties", c.Kind)
+	}
+	if IsDialog(c.Kind) {
 		if c.Parent != "" {
 			return fmt.Errorf("parent: %s has no visual parent", c.Kind)
 		}
@@ -229,6 +246,12 @@ func (c Control) validate() error {
 			if bound.value != 0 {
 				return fmt.Errorf("%s: must be zero for %s", bound.name, c.Kind)
 			}
+		}
+		if c.Kind == "MessageDialog" {
+			if c.Patterns != nil {
+				return errors.New("patterns: MessageDialog has no filename patterns")
+			}
+			return c.messageOptions().Validate()
 		}
 		for i, pattern := range c.Patterns {
 			if err := checkText(pattern); err != nil {

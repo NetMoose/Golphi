@@ -40,7 +40,11 @@ var kinds = []controlKind{
 	{name: "Memo", linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewMemo(owner) }},
 	{name: "OpenDialog", newDialog: func(owner *ui.Form) fileDialogControl { return ui.NewOpenDialog(owner) }},
 	{name: "SaveDialog", newDialog: func(owner *ui.Form) fileDialogControl { return ui.NewSaveDialog(owner) }},
+	{name: "MessageDialog"},
 }
+
+// IsDialog reports whether kind is a nonvisual dialog owned by the form.
+func IsDialog(kind string) bool { return kind == "MessageDialog" || IsFileDialog(kind) }
 
 // IsFileDialog reports whether kind names a nonvisual file dialog component.
 func IsFileDialog(kind string) bool {
@@ -121,6 +125,12 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 	byID := make(map[string]ui.Component, len(d.Controls))
 	for i, c := range d.Controls {
 		kind := findKind(c.Kind)
+		if c.Kind == "MessageDialog" {
+			dialog := ui.NewMessageDialog(form)
+			dialog.SetOptions(c.messageOptions())
+			byID[c.ID] = dialog
+			continue
+		}
 		if kind.newDialog != nil {
 			dialog := kind.newDialog(form)
 			dialog.SetOptions(ui.FileDialogOptions{
