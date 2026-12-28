@@ -23,6 +23,15 @@ func run() error {
 
 	app := ui.NewApplication()
 	app.SetMainForm(f.Form)
-	// Connect your event handlers here. Use app.Show to open modeless forms.
+	if len(os.Args) > 2 {
+		return fmt.Errorf("usage: notes [collection.json]")
+	}
+	var path string
+	if len(os.Args) == 2 {
+		path = os.Args[1]
+	}
+	if _, err := newEditor(f, path); err != nil {
+		return err
+	}
 	return app.Run()
 }

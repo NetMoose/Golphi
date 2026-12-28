@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -105,5 +106,38 @@ func TestFailedSave(t *testing.T) {
 	got, err := Load(path)
 	if err != nil || !slices.Equal(got, original) {
 		t.Fatalf("original lost: %v %v", got, err)
+	}
+}
+
+func TestRejectTruncatedTitle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "long.json")
+	data := `[{"id":"a","title":"` + strings.Repeat("я", 32768) + `","text":""}]`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("accepted a title that GTK4 would truncate")
+	}
+}
+
+func TestSavePreservesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "target.json"), filepath.Join(dir, "link.json")
+	notes := Notes{{"a", "title", "old"}}
+	if err := notes.Save(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	notes[0].Text = "new"
+	if err := notes.Save(link); err == nil {
+		t.Fatal("expected refusal to overwrite symlink")
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Fatal(got, err)
+	}
+	if got, err := Load(target); err != nil || got[0].Text != "old" {
+		t.Fatal(got, err)
 	}
 }

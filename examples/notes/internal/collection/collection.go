@@ -72,6 +72,10 @@ func (n Notes) validate() error {
 				return fmt.Errorf("note %d contains invalid UTF-8 or NUL", i+1)
 			}
 		}
+		// GtkEntryBuffer truncates longer UTF-8 titles on display.
+		if len(note.Title) > 65534 {
+			return fmt.Errorf("note %d title exceeds 65534 bytes", i+1)
+		}
 		if strings.ContainsAny(note.Title, "\r\n\u0085\u2028\u2029") {
 			return fmt.Errorf("note %d requires a single-line title", i+1)
 		}
@@ -83,6 +87,14 @@ func (n Notes) validate() error {
 func (n Notes) Save(path string) error {
 	if err := n.validate(); err != nil {
 		return err
+	}
+	// Renaming over a symlink would replace the link itself.
+	info, err := os.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("%s: not a regular file", path)
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".notes-*")
 	if err != nil {
