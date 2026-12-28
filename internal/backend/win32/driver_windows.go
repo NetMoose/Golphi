@@ -518,6 +518,11 @@ func (d *driver) Run(dispatch func() *backend.Panic) (*backend.Panic, error) {
 			d.api["DispatchMessageW"].Call(uintptr(unsafe.Pointer(&m)))
 			continue
 		}
+		// Even an empty PeekMessage can have delivered a sent message
+		// whose handler queued notifications without calling Wake.
+		if d.cb.HasWork != nil && d.cb.HasWork() {
+			continue
+		}
 		event := d.wake
 		r, _, err := d.api["MsgWaitForMultipleObjectsEx"].Call(1, uintptr(unsafe.Pointer(&event)), 0xffffffff, 0x04ff, 4)
 		if r == 0xffffffff {

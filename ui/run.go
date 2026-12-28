@@ -64,8 +64,8 @@ func (a *Application) Run() (err error) {
 		err = errors.Join(err, errors.Join(r.failures...))
 	}()
 	r.driver = newDriver()
-	r.queue = backend.NewQueue(r.driver.Wake)
-	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure}); err != nil || r.failed {
+	r.queue = backend.NewQueueWithCapacity(r.driver.Wake, a.postQueueCapacity)
+	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure, HasWork: r.hasWork}); err != nil || r.failed {
 		return err
 	}
 	if err = r.prepareForm(f, participants, &attempt); err != nil || r.failed {
@@ -197,9 +197,9 @@ func (r *application) destroyPrepared(attempt []preparedPeer) {
 }
 
 type application struct {
-	form                  *Form
-	driver                backend.Driver
-	queue                 *backend.Queue
+	form   *Form
+	driver backend.Driver
+	eventDispatcher
 	participants, created []*component
 	peers                 map[*component]backend.Peer
 	components            map[backend.Peer]*component
@@ -226,6 +226,7 @@ func (r *application) stop() {
 		postQueue.CompareAndSwap(r.queue, nil)
 	}
 	r.running = false
+	r.notifications = nil
 	for _, c := range r.participants {
 		c.cancelTextNotification()
 	}
@@ -295,18 +296,7 @@ func (r *application) event(e backend.Event) {
 		r.driver.Quit()
 	}
 }
-func (r *application) dispatch() *backend.Panic {
-	if !r.running || r.treeChanging {
-		return r.primary
-	}
-	if p := r.queue.Dispatch(); p != nil {
-		r.failure(p)
-		r.driver.Quit()
-		return p
-	}
-	if !r.running {
-		return r.primary
-	}
+func (r *application) cleanupPending() {
 	if r.pendingDestruction {
 		r.pendingDestruction = false
 		for i := len(r.created) - 1; i >= 0; i-- {
@@ -329,14 +319,8 @@ func (r *application) dispatch() *backend.Panic {
 		r.stop()
 		r.driver.Quit()
 	}
-	return r.primary
 }
 func (r *application) eventsRunning() bool { return r.running && !r.treeChanging }
-func (r *application) enqueueEvent(fn func()) {
-	if err := r.queue.Post(fn); err != nil && r.running {
-		panic(err)
-	}
-}
 func (r *application) syncText(c *component, text string) string {
 	p := r.peers[c]
 	if p == 0 {

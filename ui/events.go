@@ -12,17 +12,19 @@ import (
 // The runtime installs this adapter only after native peers are initialized.
 type eventRuntime interface {
 	eventsRunning() bool
-	enqueueEvent(func())
+	enqueueEvent(func() bool)
+	call(func())
+	inCallback() bool
 	syncText(*component, string) string
 }
 
 type eventState struct {
-	runtime             eventRuntime
-	onClick, onChange   func()
-	writing, delivering bool
-	base                string
-	baseValid, pending  bool
-	generation          uint64
+	runtime            eventRuntime
+	onClick, onChange  func()
+	writing            bool
+	base               string
+	baseValid, pending bool
+	generation         uint64
 }
 
 // SetOnClick заменяет единственный обработчик кнопки; nil отключает событие.
@@ -79,55 +81,40 @@ func (c *component) applyText(old, text string) {
 		c.cancelTextNotification()
 		return
 	}
-	if c.delivering || c.pending {
-		if !c.baseValid {
-			c.base = old
-			c.baseValid = true
-		}
+	if c.pending {
 		return
 	}
-	c.deliverText()
-}
-func (c *component) deliverText() {
-	if !c.eventsEnabled() || c.onChange == nil {
-		c.cancelTextNotification()
+	if !c.runtime.inCallback() {
+		c.runtime.call(c.onChange)
 		return
 	}
-	c.base, c.baseValid = c.text, true
-	c.delivering = true
-	defer func() { c.delivering = false }()
-	c.onChange()
-	if !c.eventsEnabled() || c.onChange == nil {
-		c.cancelTextNotification()
-		return
-	}
-	if !c.baseValid || c.text == c.base {
-		c.baseValid = false
-		return
-	}
+	// The first effective change starts the comparison interval, even when
+	// made by a different control. A reset invalidates that interval entirely.
+	c.base, c.baseValid = old, true
 	c.pending = true
 	generation := c.generation
-	c.runtime.enqueueEvent(func() {
+	c.runtime.enqueueEvent(func() bool {
 		if !c.pending || c.generation != generation {
-			return
+			return false
 		}
-		c.pending = false
-		if !c.baseValid || c.text == c.base {
-			c.baseValid = false
-			return
+		changed := c.text != c.base
+		c.pending, c.baseValid, c.base = false, false, ""
+		if !changed || !c.eventsEnabled() || c.onChange == nil {
+			return false
 		}
-		c.deliverText()
+		c.runtime.call(c.onChange)
+		return true
 	})
 }
 func (c *component) cancelTextNotification() {
 	c.generation++
-	c.pending, c.baseValid = false, false
+	c.pending, c.baseValid, c.base = false, false, ""
 }
 
 // nativeClick is called only for backend Click events; admission is checked
 // again so callbacks that were queued before logical destruction are inert.
 func (c *component) nativeClick() {
 	if c.eventsEnabled() && c.onClick != nil {
-		c.onClick()
+		c.runtime.call(c.onClick)
 	}
 }

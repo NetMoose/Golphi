@@ -57,6 +57,7 @@ func extendedControlsScenario() {
 	var checks []bool
 	var combos, lists []int
 	var memos []string
+	memoDelivered := make(chan struct{}, 2)
 	check.SetOnChange(func() { checks = append(checks, check.Checked()) })
 	combo.SetOnChange(func() { combos = append(combos, combo.SelectedIndex()) })
 	list.SetOnChange(func() { lists = append(lists, list.SelectedIndex()) })
@@ -66,6 +67,8 @@ func extendedControlsScenario() {
 			memo.SetText("intermediate")
 			memo.SetText(final)
 			require(memo.Text() == final && len(memos) == 1)
+		} else {
+			memoDelivered <- struct{}{}
 		}
 	})
 
@@ -103,6 +106,7 @@ func extendedControlsScenario() {
 			x.click(65, 260)
 			x.key("Control_L", "End")
 			x.key("x")
+			<-memoDelivered
 			call(func() {
 				if !slices.Equal(checks, []bool{true}) || !slices.Equal(combos, []int{1}) || !slices.Equal(lists, []int{1}) || !slices.Equal(memos, []string{original + "x", final}) {
 					panic(fmt.Sprintf("native events: check=%v combo=%v list=%v memo=%q", checks, combos, lists, memos))
@@ -130,6 +134,7 @@ func extendedControlsScenario() {
 			x.click(65, 260)
 			x.key("Control_L", "End")
 			x.key("y")
+			<-memoDelivered
 			call(func() {
 				if !slices.Equal(checks, []bool{true, false}) || !slices.Equal(combos, []int{1, 0}) || !slices.Equal(lists, []int{1, 0}) ||
 					!slices.Equal(memos, []string{original + "x", final, final + "y"}) || nativeText() != final+"y" {
@@ -205,4 +210,10 @@ func (x *extendedControlInput) key(names ...string) {
 	for i := len(codes) - 1; i >= 0; i-- {
 		x.delay(x.press(x.display, codes[i], 0, 0))
 	}
+}
+
+// Requires the same isolated X11 display as the extended controls scenario.
+func nativeDispatchInput(_ backend.Driver, _, _ backend.Peer) (click, typeX, release func()) {
+	x := openExtendedControlInput()
+	return func() { x.click(65, 40) }, func() { x.click(65, 110); x.key("x") }, x.close
 }

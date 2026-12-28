@@ -92,7 +92,8 @@ func TestQueuePanicStopsAndRetainsValue(t *testing.T) {
 }
 
 func TestQueueWakeFailureRejectsTask(t *testing.T) {
-	q, f := newTestQueue()
+	f := &fakeWake{}
+	q := NewQueueWithCapacity(f.Wake, 1)
 	q.Open()
 	sentinel := errors.New("wake failed")
 	f.err = sentinel
@@ -101,6 +102,9 @@ func TestQueueWakeFailureRejectsTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.err = nil
+	if err := q.Post(func() {}); err != nil {
+		t.Fatalf("failed wake consumed a slot: %v", err)
+	}
 	q.Dispatch()
 	if ran {
 		t.Fatal("rejected task executed")
@@ -186,5 +190,44 @@ func TestStopFencesInFlightWake(t *testing.T) {
 	q.Dispatch()
 	if q.Post(func() {}) == nil {
 		t.Fatal("native wake used after teardown fence")
+	}
+}
+
+func TestQueueCapacityUnderContention(t *testing.T) {
+	const capacity = 8
+	wakes := 0
+	q := NewQueueWithCapacity(func() error { wakes++; return nil }, capacity)
+	q.Open()
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Go(func() {
+			if err := q.Post(func() {}); err != nil && !errors.Is(err, ErrPostQueueFull) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if q.Len() != capacity || wakes != capacity {
+		t.Fatalf("pending=%d wakes=%d, want %d each", q.Len(), wakes, capacity)
+	}
+
+	start := make(chan struct{})
+	for range 100 {
+		wg.Go(func() {
+			<-start
+			err := q.Post(func() {})
+			if !errors.Is(err, ErrPostQueueFull) && !errors.Is(err, ErrNotRunning) {
+				t.Errorf("full queue racing Stop: %v", err)
+			}
+			if !errors.Is(q.Post(nil), ErrNilTask) {
+				t.Error("nil task lost precedence")
+			}
+		})
+	}
+	close(start)
+	q.Stop()
+	wg.Wait()
+	if q.Len() != 0 || q.Pop() != nil || wakes != capacity || !errors.Is(q.Post(func() {}), ErrNotRunning) {
+		t.Fatal("Stop failed to cancel or close the full queue")
 	}
 }

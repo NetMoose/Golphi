@@ -139,6 +139,6 @@ func (c *component) nativeControlValue(e backend.Event) {
 		return
 	}
 	if c.onChange != nil {
-		c.onChange()
+		c.runtime.call(c.onChange)
 	}
 }

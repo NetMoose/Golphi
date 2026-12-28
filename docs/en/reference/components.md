@@ -24,7 +24,16 @@ The [lifecycle specification](../../../openspec/specs/component-lifecycle/spec.m
 
 ## Properties and events
 
-`Button.SetOnClick(func())` and `SetOnChange(func())` each set one replaceable handler. Passing `nil` disables the event. `Edit` and `Memo` use `Text()` and `SetText(string)`. Preparing a subtree and creating its native controls are silent. On an effective text change, the handler sees the new text. Further text changes from the current `OnChange` are coalesced and delivered later without recursion. Disabling the handler, detachment, destruction, and shutdown cancel pending text notifications. A direct move between attached containers preserves them.
+`Button.SetOnClick(func())` and `SetOnChange(func())` each set one replaceable handler. Passing `nil` disables the event. `Edit` and `Memo` use `Text()` and `SetText(string)`. Preparing a subtree and creating its native controls are silent. On an effective text change, the handler sees the new text. Outside application callbacks, an initial text change calls an installed `OnChange` synchronously when no notification is pending. Inside any handler, dialog completion or `Post` function, text changes immediately. Each field coalesces changes until delivery after the outer callback returns. Returning to the original text suppresses the notification. A replacement handler receives any pending notification. Disabling the handler, detachment, destruction, and shutdown cancel pending text notifications. A direct move between attached containers preserves them.
+
+When migrating code that relied on a nested handler, read the new value directly. A subsequent `Post` does not guarantee delivery of `OnChange`.
+
+```go
+button.SetOnClick(func() {
+    name.SetText("Ada")
+    greeting.SetText("Hello, " + name.Text())
+})
+```
 
 Read the state of a `CheckBox` with `Checked()` and the selection of a `ComboBox` or `ListBox` with `SelectedIndex()`. `-1` means no selection. Indices start at zero and labels can repeat. `SetItems` replaces the items and clears the selection, and `SetSelectedIndex` returns an error for an invalid index. Use `SetChecked`, `SetItems`, and `SetSelectedIndex` before startup or while detached. On these three controls, `SetOnChange` reports a user change to the value.
 
@@ -35,6 +44,23 @@ See the [events](../../../openspec/specs/component-events/spec.md) and [extended
 Importing `ui` locks the startup thread. Build the tree and call `form.Run()` from `main` or a synchronous helper on the same thread. There is one attempt per process once the `Run` preconditions pass, even if initialization fails. While running, update the UI on the UI thread.
 
 `ui.Post(func()) error` accepts a non-nil function from any goroutine from the time the window is ready until shutdown starts. A `nil` result confirms queue admission, and the task can still be canceled before it starts. Functions run sequentially on the UI thread. Sequential admissions preserve FIFO, including a nested submission that joins the queue. Destroying a captured component leaves the task queued, so check `Destroyed()` before using the component.
+
+The dispatcher snapshots both queues at the start of each turn. New tasks and notifications wait for the next turn. Pending notifications can still reflect later text changes. Tasks and notifications alternate in batches, with a chance to process native input between turns. Internal limits bound callback counts and check elapsed time between calls. A long handler still blocks the UI until it returns.
+
+The queue holds 1024 waiting tasks by default. Call `app.SetPostQueueCapacity(256)` before `app.Run()` to change the limit. A nonpositive capacity or a call after startup validation passes causes a panic. A rejected Run attempt still allows configuration. `form.Run()` uses the default. Starting a task frees a slot. Notifications and cleanup use no slots.
+
+`Post` checks for `ui.ErrNilTask`, `ui.ErrNotRunning` and `ui.ErrPostQueueFull` in that order. A wake failure also rejects the task. The caller never waits for space. For an optional status update, you can drop intermediate results when the queue is full.
+
+```go
+err := ui.Post(func() {
+    if !status.Destroyed() {
+        status.SetText(progress)
+    }
+})
+if err != nil && !errors.Is(err, ui.ErrPostQueueFull) {
+    log.Print(err)
+}
+```
 
 Closing the main window or shutting down after a failure closes the queue and cancels work that has yet to start. The current call can finish. On normal exit, `Run` returns `nil` if cleanup succeeds. After startup failure or a panic in an application callback or Post function, `Run` returns the original cause and the collected cleanup diagnostics. Failure of one cleanup operation still allows independent operations to be attempted. The public diagnostic error format remains open.
 

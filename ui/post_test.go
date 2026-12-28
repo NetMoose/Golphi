@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/NetMoose/Golphi/internal/backend"
 	"github.com/NetMoose/Golphi/internal/uithread"
@@ -108,13 +109,21 @@ func postScenario(s string) {
 		inHandler = false
 	})
 	d.run = func(dispatch func() *backend.Panic) *backend.Panic {
+		f.runtime.(*application).now = func() time.Time { return time.Time{} }
 		d.boundary.Wait()
 		require(d.executed.Load() == 0)
-		require(dispatch() == nil)
+		for range 64 {
+			if d.executed.Load() == d.accepted.Load() {
+				break
+			}
+			require(dispatch() == nil)
+		}
 		require(d.executed.Load() == d.accepted.Load())
 		// No paint has occurred: first ordinary delivery must already admit Post.
 		require(Post(nil) != nil)
 		d.cb.Event(backend.Event{Kind: backend.Click, Peer: 2})
+		require(dispatch() == nil)
+		require(reflect.DeepEqual(got, []int{1, 2}))
 		require(dispatch() == nil)
 		require(reflect.DeepEqual(got, []int{1, 2, 3}))
 		var wg sync.WaitGroup

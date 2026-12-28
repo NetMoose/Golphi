@@ -7,13 +7,12 @@ import (
 )
 
 type eventHarness struct {
-	running   bool
-	queue     []func()
+	running bool
+	eventDispatcher
 	normalize func(string) string
 }
 
-func (r *eventHarness) eventsRunning() bool   { return r.running }
-func (r *eventHarness) enqueueEvent(f func()) { r.queue = append(r.queue, f) }
+func (r *eventHarness) eventsRunning() bool { return r.running }
 func (r *eventHarness) syncText(c *component, s string) string {
 	if r.normalize != nil {
 		s = r.normalize(s)
@@ -22,10 +21,8 @@ func (r *eventHarness) syncText(c *component, s string) string {
 	return s
 }
 func (r *eventHarness) drain() {
-	for len(r.queue) > 0 {
-		f := r.queue[0]
-		r.queue = r.queue[1:]
-		f()
+	for len(r.notifications) > 0 {
+		r.popNotification()()
 	}
 }
 func eventEdit(t *testing.T) (*Edit, *eventHarness) {

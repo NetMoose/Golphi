@@ -67,7 +67,26 @@ func nativeModelessScenario() {
 				edit.SetText("prepared")
 				require(edit.SetParent(settings) == nil)
 				changes := 0
-				edit.SetOnChange(func() { changes++ })
+				edit.SetOnChange(func() {
+					changes++
+					require(changes == 1 && edit.Text() == "native edit")
+					require(Post(func() {
+						edit.SetText("destroy before delivery")
+						require(changes == 1 && edit.Text() == "destroy before delivery")
+						if ok, err := settings.Close(); !ok || err != nil {
+							panic("settings close failed")
+						}
+						require(settings.Destroyed() && edit.Destroyed() && !edit.pending)
+						require(changes == 1)
+						hidden := NewForm()
+						hidden.SetTitle("Golphi native modeless hidden")
+						hidden.SetOnCloseQuery(func() bool { panic("application exit asked a secondary window") })
+						require(app.Show(hidden) == nil && hidden.Hide() == nil)
+						ok, err := main.Close()
+						require(ok && err == nil && Post(func() {}) != nil)
+						close(closed)
+					}) == nil)
+				})
 				require(app.Show(settings) == nil && changes == 0)
 				editPeer := runtime.peers[&edit.component]
 				settingsPeer := runtime.peers[&settings.component]
@@ -86,7 +105,7 @@ func nativeModelessScenario() {
 						edit.SetText("native edit")
 						actual, err := observer.Driver.Text(editPeer)
 						require(err == nil && actual == "native edit" && edit.Text() == actual)
-						require(changes == 1 && observer.changes > 0)
+						require(changes == 0 && observer.changes > 0)
 
 						settings.SetOnCloseQuery(func() bool {
 							settings.SetTitle("close was canceled")
@@ -96,16 +115,7 @@ func nativeModelessScenario() {
 						require(!ok && err == nil && !settings.Destroyed())
 						require(settings.Title() == "close was canceled")
 						settings.SetOnCloseQuery(nil)
-						ok, err = settings.Close()
-						require(ok && err == nil && settings.Destroyed() && edit.Destroyed())
-
-						hidden := NewForm()
-						hidden.SetTitle("Golphi native modeless hidden")
-						hidden.SetOnCloseQuery(func() bool { panic("application exit asked a secondary window") })
-						require(app.Show(hidden) == nil && hidden.Hide() == nil)
-						ok, err = main.Close()
-						require(ok && err == nil && Post(func() {}) != nil)
-						close(closed)
+						require(changes == 0)
 					}) == nil)
 				}()
 			}) == nil)

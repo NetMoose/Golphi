@@ -65,3 +65,71 @@ func TestNativeDimensionBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestRunYieldsToNativeSourcesAndWakesFromIdle(t *testing.T) {
+	d := &driver{ready: true}
+	turn, iterations := 0, 0
+	d.callbacks.HasWork = func() bool { return turn == 1 }
+	q := backend.NewQueue(d.Wake)
+	q.Open()
+	ran := false
+	signal := make(chan struct{}, 1)
+	d.api.wake = func(uintptr) { signal <- struct{}{} }
+	d.api.iteration = func(_ uintptr, mayBlock int32) int32 {
+		iterations++
+		if iterations != turn {
+			t.Fatalf("iteration %d after dispatch %d", iterations, turn)
+		}
+		if turn < 4 {
+			if mayBlock != 0 {
+				t.Fatalf("blocking with work on turn %d", turn)
+			}
+			if turn == 2 {
+				select {
+				case <-signal:
+				default:
+					t.Fatal("missing wake during dispatch")
+				}
+			}
+			return 0
+		}
+		if mayBlock != 1 {
+			t.Fatal("idle iteration must block")
+		}
+		// The decision to block is made. Wake before entering the wait.
+		done := make(chan error, 1)
+		go func() { done <- q.Post(func() { ran = true }) }()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-signal:
+		default:
+			t.Fatal("missing wake before idle wait")
+		}
+		if ran {
+			t.Fatal("task ran inline")
+		}
+		return 0
+	}
+	p, err := d.Run(func() *backend.Panic {
+		turn++
+		switch turn {
+		case 2:
+			if err := d.Wake(); err != nil {
+				t.Fatal(err)
+			}
+		case 3:
+			d.memoQueue = append(d.memoQueue, 0) // stale token
+		case 5:
+			if p := q.Dispatch(); p != nil || !ran {
+				t.Fatal("task missing after idle wake")
+			}
+			d.Quit()
+		}
+		return nil
+	})
+	if p != nil || err != nil || iterations != 4 || turn != 5 {
+		t.Fatalf("panic=%v err=%v iterations=%d dispatches=%d", p, err, iterations, turn)
+	}
+}

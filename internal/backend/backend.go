@@ -73,6 +73,10 @@ type Event struct {
 type Callbacks struct {
 	Event   func(Event)
 	Failure func(*Panic)
+	// HasWork reports queued UI work without invoking application code.
+	// Check on the UI thread before blocking, after any native callbacks.
+	// A nil hook means the dispatcher has no remaining work.
+	HasWork func() bool
 }
 
 // Driver is implemented separately by gtk4 and win32. Except Wake, every method
