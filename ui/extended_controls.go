@@ -77,7 +77,7 @@ func (c *choiceControl) Items() []string {
 
 // SetItems replaces the choices and clears the selection. Call it before Run
 // or while detached.
-func (c *choiceControl) SetItems(items []string) {
+func (c *ComboBox) SetItems(items []string) {
 	c.guardControlPreparation()
 	c.controlState.Items = slices.Clone(items)
 	c.controlState.SelectedIndex = -1
@@ -91,12 +91,72 @@ func (c *choiceControl) SelectedIndex() int {
 
 // SetSelectedIndex prepares the selection before Run or while detached.
 // Use -1 to clear it. An invalid index leaves the previous selection intact.
-func (c *choiceControl) SetSelectedIndex(index int) error {
+func (c *ComboBox) SetSelectedIndex(index int) error {
 	c.guardControlPreparation()
-	if index < -1 || index >= len(c.controlState.Items) {
-		return fmt.Errorf("ui: invalid selection index %d for %d items", index, len(c.controlState.Items))
+	if err := validateSelection(index, len(c.controlState.Items)); err != nil {
+		return err
 	}
 	c.controlState.SelectedIndex = index
+	return nil
+}
+
+func validateSelection(index, count int) error {
+	if index < -1 || index >= count {
+		return fmt.Errorf("ui: invalid selection index %d for %d items", index, count)
+	}
+	return nil
+}
+
+// SetItems replaces the list and clears the selection without firing OnChange.
+// During Run call it on the UI thread. A backend failure panics.
+func (c *ListBox) SetItems(items []string) {
+	if err := c.SetItemsAndSelection(items, -1); err != nil {
+		panic(err)
+	}
+}
+
+// SetSelectedIndex selects a zero-based index or clears the selection with -1.
+// During Run call it on the UI thread. It does not fire OnChange.
+func (c *ListBox) SetSelectedIndex(index int) error {
+	c.guardAlive()
+	guardPreparationThread()
+	if err := validateSelection(index, len(c.controlState.Items)); err != nil {
+		return err
+	}
+	next := c.controlState
+	next.SelectedIndex = index
+	return c.applyList(next)
+}
+
+// SetItemsAndSelection copies items and selects index (-1 for no selection)
+// in one operation without firing OnChange. An error leaves both unchanged.
+// During Run call it on the UI thread.
+func (c *ListBox) SetItemsAndSelection(items []string, index int) error {
+	c.guardAlive()
+	guardPreparationThread()
+	if err := validateSelection(index, len(items)); err != nil {
+		return err
+	}
+	return c.applyList(backend.ControlState{Items: slices.Clone(items), SelectedIndex: index})
+}
+
+func (c *ListBox) applyList(next backend.ControlState) error {
+	if c.attached() && c.ownerRoot().started {
+		r, _ := c.runtime.(*application)
+		if r == nil || !r.eventsRunning() || r.peers[&c.component] == 0 || c.writing {
+			return fmt.Errorf("ui: list update unavailable")
+		}
+		d, ok := r.driver.(backend.ListBoxUpdater)
+		if !ok {
+			return fmt.Errorf("ui: backend does not support live ListBox updates")
+		}
+		c.writing = true
+		defer func() { c.writing = false }()
+		if err := d.UpdateListBox(r.peers[&c.component], next); err != nil {
+			return err
+		}
+	}
+	c.controlState = next
 	return nil
 }
 
@@ -118,7 +178,7 @@ func (c *component) guardControlPreparation() {
 }
 
 func (c *component) nativeControlValue(e backend.Event) {
-	if !c.eventsEnabled() {
+	if c.writing || !c.eventsEnabled() {
 		return
 	}
 	switch e.Kind {

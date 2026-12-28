@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "title": "Golphi — фильтр списка",
+  "width": 520,
+  "height": 360,
+  "resizable": true,
+  "minClientSize": {"width": 360, "height": 250},
+  "controls": [
+    {"id": "prompt", "kind": "Label", "text": "Поиск по названию", "x": 16, "y": 24, "width": 328, "height": 24},
+    {"id": "search", "kind": "Edit", "x": 16, "y": 54, "width": 488, "height": 36, "anchors": ["left", "top", "right"]},
+    {"id": "results", "kind": "ListBox", "x": 16, "y": 102, "width": 488, "height": 202, "anchors": ["left", "top", "right", "bottom"]},
+    {"id": "status", "kind": "Label", "x": 16, "y": 316, "width": 488, "height": 28, "anchors": ["left", "right", "bottom"]}
+  ]
+}
