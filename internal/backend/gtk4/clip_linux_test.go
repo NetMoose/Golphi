@@ -16,7 +16,7 @@ import (
 func TestLayoutClipProbe(t *testing.T) {
 	stage := os.Getenv("GOLPHI_CLIP")
 	if stage == "" {
-		t.Skip("see investigate-gtk4-layout-clipping/verification.md")
+		t.Skip("see openspec/changes/archive/2026-12-29-investigate-gtk4-layout-clipping/verification.md")
 	}
 	switch stage {
 	case "control", "basic", "input", "geometry", "stress", "cost":
