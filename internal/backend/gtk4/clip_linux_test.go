@@ -19,7 +19,7 @@ func TestLayoutClipProbe(t *testing.T) {
 		t.Skip("see openspec/changes/archive/2026-12-29-investigate-gtk4-layout-clipping/verification.md")
 	}
 	switch stage {
-	case "control", "basic", "input", "geometry", "stress", "cost":
+	case "control", "basic", "input", "geometry", "stress", "cost", "fraction-control", "B1", "B2", "B3":
 	default:
 		t.Fatal("unknown probe stage", stage)
 	}
@@ -51,6 +51,10 @@ func TestLayoutClipProbe(t *testing.T) {
 	p.pump(120)
 	if a.width(p.client) != 800 || a.height(p.client) != 620 {
 		t.Fatal("unexpected client size")
+	}
+	if stage == "fraction-control" || stage == "B1" || stage == "B2" || stage == "B3" {
+		p.runFraction(stage)
+		return
 	}
 	p.control()
 	if stage == "control" {
@@ -112,7 +116,7 @@ func (p *clipProbe) setup() func() {
 	p.bind(&p.overflow, "gtk_widget_set_overflow")
 	p.bind(&p.target, "gtk_widget_pick")
 	css := cssNew()
-	cssLoad(css, "window > overlay {background-color: white;} button {background: #ff00ff; min-width:0; min-height:0; padding:0; border:0; border-radius:0; outline:none; box-shadow:none; transition:none;}", -1)
+	cssLoad(css, "window > overlay {background-color: white;} button {background: #ff00ff; min-width:0; min-height:0; padding:0; border:0; border-radius:0; outline:none; box-shadow:none; transition:none;} button.fraction-second {background: #00ffff;}", -1)
 	add(display(), css, 800)
 	p.clicked = purego.NewCallback(func(w, _ uintptr) { p.clicks[w]++ })
 	var xdisplay func(uintptr) uintptr
