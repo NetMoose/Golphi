@@ -19,7 +19,7 @@ func TestLayoutClipProbe(t *testing.T) {
 		t.Skip("see openspec/changes/archive/2026-12-29-investigate-gtk4-layout-clipping/verification.md")
 	}
 	switch stage {
-	case "control", "basic", "input", "geometry", "stress", "cost":
+	case "control", "basic", "input", "geometry", "stress", "cost", "fraction-control":
 	default:
 		t.Fatal("unknown probe stage", stage)
 	}
@@ -51,6 +51,10 @@ func TestLayoutClipProbe(t *testing.T) {
 	p.pump(120)
 	if a.width(p.client) != 800 || a.height(p.client) != 620 {
 		t.Fatal("unexpected client size")
+	}
+	if stage == "fraction-control" {
+		p.runFraction()
+		return
 	}
 	p.control()
 	if stage == "control" {
