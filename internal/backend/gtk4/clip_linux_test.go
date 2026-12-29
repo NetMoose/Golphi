@@ -18,6 +18,14 @@ func TestLayoutClipProbe(t *testing.T) {
 	if stage == "" {
 		t.Skip("see investigate-gtk4-layout-clipping/verification.md")
 	}
+	switch stage {
+	case "control", "basic", "input", "geometry", "stress", "cost":
+	default:
+		t.Fatal("unknown probe stage", stage)
+	}
+	if os.Getenv("GDK_BACKEND") != "x11" {
+		t.Fatal("run with GDK_BACKEND=x11 under xvfb-run")
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	p := &clipProbe{t: t, d: New().(*driver), clicks: make(map[uintptr]int)}
@@ -37,16 +45,46 @@ func TestLayoutClipProbe(t *testing.T) {
 	a.overlayAdd(p.client, p.root)
 	a.overlayClip(p.client, p.root, 1)
 	a.windowSize(p.win, 800, 620)
-	defer p.setup()()
+	cleanup := p.setup()
+	defer cleanup()
 	a.present(p.win)
 	p.pump(120)
 	if a.width(p.client) != 800 || a.height(p.client) != 620 {
 		t.Fatal("unexpected client size")
 	}
 	p.control()
+	if stage == "control" {
+		return
+	}
+	if stage == "cost" {
+		p.cost("direct")
+	}
+	// Continue diagnostics for AH and C despite exact-edge failures.
+	kinds := []string{"AH", "C"}
+	if stage == "basic" {
+		kinds = []string{"A", "AI", "AH", "B", "C"}
+	}
+	for _, kind := range kinds {
+		t.Logf("variant %s", kind)
+		p.failed = false
+		switch stage {
+		case "basic":
+			p.basic(kind)
+		case "input":
+			p.input(kind)
+		case "geometry":
+			p.geometry(kind)
+		case "stress":
+			p.stress(kind)
+		case "cost":
+			p.cost(kind)
+		}
+		t.Logf("%s %s rejected=%v", kind, stage, p.failed)
+	}
 }
 
 type clipProbe struct {
+	overflow          func(uintptr, int32)
 	t                 *testing.T
 	d                 *driver
 	win, client, root uintptr
@@ -71,9 +109,10 @@ func (p *clipProbe) setup() func() {
 	p.bind(&cssLoad, "gtk_css_provider_load_from_data")
 	p.bind(&add, "gtk_style_context_add_provider_for_display")
 	p.bind(&remove, "gtk_style_context_remove_provider_for_display")
+	p.bind(&p.overflow, "gtk_widget_set_overflow")
 	p.bind(&p.target, "gtk_widget_pick")
 	css := cssNew()
-	cssLoad(css, "fixed {background-color: transparent;} button {background: #ff00ff; min-width:0; min-height:0; padding:0; border:0; border-radius:0; outline:none; box-shadow:none; transition:none;}", -1)
+	cssLoad(css, "window > overlay {background-color: white;} button {background: #ff00ff; min-width:0; min-height:0; padding:0; border:0; border-radius:0; outline:none; box-shadow:none; transition:none;}", -1)
 	add(display(), css, 800)
 	p.clicked = purego.NewCallback(func(w, _ uintptr) { p.clicks[w]++ })
 	var xdisplay func(uintptr) uintptr
