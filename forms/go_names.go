@@ -79,5 +79,6 @@ func (d *Document) validateGoNames(required bool) error {
 
 func reservedGoName(name string) bool {
 	_, method := reflect.TypeFor[*ui.Form]().MethodByName(name)
-	return name == "Form" || method
+	// Keep the former Form.Parent name reserved for older generated forms.
+	return name == "Form" || name == "Parent" || method
 }

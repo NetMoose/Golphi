@@ -186,6 +186,7 @@ func TestRejectInvalidListInitialSelection(t *testing.T) {
 func TestFileDialogsRoundTripAndBuild(t *testing.T) {
 	initial := `{"version":1,"width":200,"height":120,"controls":[
 		{"id":"open","kind":"OpenDialog","text":"Открыть файл","patterns":["*.txt","*.md"]},
+		{"id":"edit","kind":"Edit","width":120,"height":24},
 		{"id":"save","kind":"SaveDialog","text":"Сохранить файл"}]}`
 	doc, err := forms.Read(strings.NewReader(initial))
 	if err != nil {
@@ -205,9 +206,17 @@ func TestFileDialogsRoundTripAndBuild(t *testing.T) {
 	}
 	open, openOK := controls["open"].(*ui.OpenDialog)
 	save, saveOK := controls["save"].(*ui.SaveDialog)
-	if !openOK || !saveOK || open.Owner() != form || save.Owner() != form ||
-		open.Parent() != nil || save.Parent() != nil {
+	if !openOK || !saveOK || open.Owner() != form || save.Owner() != form {
 		t.Fatalf("unexpected dialog components: %#v", controls)
+	}
+	edit, ok := controls["edit"].(ui.Control)
+	if !ok || edit.Parent() != form {
+		t.Fatalf("unexpected edit component: %v", controls["edit"])
+	}
+	for _, id := range []string{"open", "save"} {
+		if _, ok := controls[id].(ui.Control); ok {
+			t.Fatalf("dialog %q implements ui.Control", id)
+		}
 	}
 	form.Destroy()
 	if !open.Destroyed() || !save.Destroyed() {
@@ -265,7 +274,7 @@ func TestMessageDialogDocument(t *testing.T) {
 	defer f.Destroy()
 	dialog := controls["ask"].(*ui.MessageDialog)
 	want := ui.MessageDialogOptions{Title: c.Text, Message: c.Message, Detail: c.Detail, Kind: c.MessageKind, Buttons: c.Buttons, DefaultButton: c.DefaultButton}
-	if dialog.Owner() != f || dialog.Parent() != nil || dialog.Options() != want {
+	if _, visual := controls["ask"].(ui.Control); visual || dialog.Owner() != f || dialog.Options() != want {
 		t.Fatalf("wrong dialog: %+v", dialog.Options())
 	}
 	for _, change := range []func(*forms.Control){

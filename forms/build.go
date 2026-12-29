@@ -8,13 +8,6 @@ import (
 	"github.com/NetMoose/Golphi/ui"
 )
 
-type visualControl interface {
-	ui.Component
-	SetBounds(x, y, width, height int) error
-	SetAnchors(ui.Anchors) error
-	SetParent(ui.Container) error
-}
-
 type fileDialogControl interface {
 	ui.Component
 	SetOptions(ui.FileDialogOptions)
@@ -25,19 +18,19 @@ type controlKind struct {
 	container bool
 	choice    bool
 	linuxOnly bool
-	new       func(ui.Component) visualControl
+	new       func(ui.Component) ui.Control
 	newDialog func(*ui.Form) fileDialogControl
 }
 
 var kinds = []controlKind{
-	{name: "Label", new: func(owner ui.Component) visualControl { return ui.NewLabel(owner) }},
-	{name: "Edit", new: func(owner ui.Component) visualControl { return ui.NewEdit(owner) }},
-	{name: "Button", new: func(owner ui.Component) visualControl { return ui.NewButton(owner) }},
-	{name: "Panel", container: true, new: func(owner ui.Component) visualControl { return ui.NewPanel(owner) }},
-	{name: "CheckBox", linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewCheckBox(owner) }},
-	{name: "ComboBox", choice: true, linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewComboBox(owner) }},
-	{name: "ListBox", choice: true, linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewListBox(owner) }},
-	{name: "Memo", linuxOnly: true, new: func(owner ui.Component) visualControl { return ui.NewMemo(owner) }},
+	{name: "Label", new: func(owner ui.Component) ui.Control { return ui.NewLabel(owner) }},
+	{name: "Edit", new: func(owner ui.Component) ui.Control { return ui.NewEdit(owner) }},
+	{name: "Button", new: func(owner ui.Component) ui.Control { return ui.NewButton(owner) }},
+	{name: "Panel", container: true, new: func(owner ui.Component) ui.Control { return ui.NewPanel(owner) }},
+	{name: "CheckBox", linuxOnly: true, new: func(owner ui.Component) ui.Control { return ui.NewCheckBox(owner) }},
+	{name: "ComboBox", choice: true, linuxOnly: true, new: func(owner ui.Component) ui.Control { return ui.NewComboBox(owner) }},
+	{name: "ListBox", choice: true, linuxOnly: true, new: func(owner ui.Component) ui.Control { return ui.NewListBox(owner) }},
+	{name: "Memo", linuxOnly: true, new: func(owner ui.Component) ui.Control { return ui.NewMemo(owner) }},
 	{name: "OpenDialog", newDialog: func(owner *ui.Form) fileDialogControl { return ui.NewOpenDialog(owner) }},
 	{name: "SaveDialog", newDialog: func(owner *ui.Form) fileDialogControl { return ui.NewSaveDialog(owner) }},
 	{name: "MessageDialog"},
@@ -99,8 +92,8 @@ func (c Control) AnchorFlags() (ui.Anchors, error) {
 }
 
 // Build validates and builds the form without opening a native window. It
-// returns the form and an index of its controls by their document IDs. Callers
-// use the concrete control types to set handlers, then call Form.Run.
+// returns the form and an index of controls and dialogs by document ID.
+// Assert ui.Control before accessing a visual parent or geometry.
 func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 	if err := d.Validate(); err != nil {
 		return nil, nil, err
@@ -174,7 +167,7 @@ func (d *Document) Build() (*ui.Form, map[string]ui.Component, error) {
 		byID[c.ID] = control
 	}
 	for i, c := range d.Controls {
-		control, visual := byID[c.ID].(visualControl)
+		control, visual := byID[c.ID].(ui.Control)
 		if !visual {
 			continue
 		}

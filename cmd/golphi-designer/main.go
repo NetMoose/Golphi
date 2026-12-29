@@ -313,7 +313,7 @@ func (w *window) attachGeometryEditors(show bool) error {
 	if show {
 		parent = w.form
 	}
-	for _, c := range []interface{ SetParent(ui.Container) error }{
+	for _, c := range []ui.Control{
 		w.parentLabel, w.parent, w.geometryLabel, w.geometry, w.resizeHint,
 	} {
 		if err := c.SetParent(parent); err != nil {
@@ -558,10 +558,7 @@ func edit(form ui.Container, x, y, width int) *ui.Edit {
 	return c
 }
 
-func place(form ui.Container, c interface {
-	SetBounds(x, y, width, height int) error
-	SetParent(ui.Container) error
-}, x, y, width, height int) {
+func place(form ui.Container, c ui.Control, x, y, width, height int) {
 	if err := c.SetBounds(x, y, width, height); err != nil {
 		panic(err)
 	}

@@ -13,7 +13,7 @@ func TestGeneralComponentRoles(t *testing.T) {
 	if button.Owner() != a || button.Parent() != b {
 		t.Fatal("owner and parent must be independent")
 	}
-	if a.Owner() != f || a.Parent() != nil || f.Owner() != nil || f.Parent() != nil {
+	if a.Owner() != f || a.Parent() != nil || f.Owner() != nil {
 		t.Fatal("unexpected initial graph")
 	}
 	a.SetBounds(1, 2, 30, 40)

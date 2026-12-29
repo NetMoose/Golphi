@@ -22,6 +22,21 @@ A direct move between attached containers preserves focus, and a retained `Edit`
 
 The [lifecycle specification](../../../openspec/specs/component-lifecycle/spec.md) covers graph validation and recovery in detail.
 
+### Migrating from ui.Component
+
+`Document.Build()` still returns a `map[string]ui.Component` containing controls and dialogs. `Parent()` moved to `ui.Control`. Check the role before reading the visual parent of a live component. For dialogs, use `Owner()` to find the form.
+
+```go
+func visualParent(item ui.Component) ui.Container {
+    if c, ok := item.(ui.Control); ok {
+        return c.Parent()
+    }
+    return nil
+}
+```
+
+`ui.Control` also provides `SetParent`, bounds and anchors. A detached control has a nil parent. A `Panel` implements both `ui.Control` and `ui.Container`. A `Form` implements only `ui.Container` of these two roles. Dialogs implement neither.
+
 ## Window size and anchors
 
 Use `Form.SetTitle` for the title. Set the client size without decorations using `SetClientSize(width, height int)` before `Run` or the first successful `Show`. Windows are fixed by default. On GTK4, enable `SetResizable(true)`. The optional `SetMinClientSize(width, height int)` takes two positive values within the initial size. Otherwise the system minimum applies. A theme may enlarge a control without increasing the window minimum.

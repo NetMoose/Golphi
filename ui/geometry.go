@@ -250,3 +250,9 @@ func (c *component) guardGeometryPreparation() {
 		panic("ui: geometry can only be configured before Run")
 	}
 }
+
+// ClientSize returns the full logical panel size, including clipped areas.
+func (p *Panel) ClientSize() (width, height int) {
+	_, _, width, height = p.Bounds()
+	return
+}

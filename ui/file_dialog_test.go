@@ -36,7 +36,7 @@ func fileDialogScenario() {
 	open := NewOpenDialog(f)
 	save := NewSaveDialog(f)
 	for _, dialog := range []Component{open, save} {
-		require(dialog.Owner() == f && dialog.Parent() == nil)
+		require(dialog.Owner() == f)
 	}
 	patterns := []string{"*.txt"}
 	open.SetOptions(FileDialogOptions{Title: "Open report", Patterns: patterns})

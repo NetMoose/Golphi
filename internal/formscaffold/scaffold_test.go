@@ -267,8 +267,8 @@ func TestBuild(t *testing.T) {
 		_ = f.SaveFile.Show(func(path string, err error) { f.Result.SetText(path) })
 	})
 	if f.Form == nil || f.Group == nil || f.Checked == nil || f.Options == nil || f.List == nil || f.Notes == nil { t.Fatal("missing field") }
-	if f.OpenFile.Owner() != f.Form || f.OpenFile.Parent() != nil ||
-		f.SaveFile.Owner() != f.Form || f.SaveFile.Parent() != nil { t.Fatal("dialogs must be owned by the form and have no visual parent") }
+	if f.OpenFile.Owner() != f.Form ||
+		f.SaveFile.Owner() != f.Form { t.Fatal("dialogs must be owned by the form") }
 }
 `))
 	goTest := func() {

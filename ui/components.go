@@ -10,23 +10,35 @@ import (
 	"github.com/NetMoose/Golphi/internal/uithread"
 )
 
-// Form — логическая форма и владелец контролов экспериментального MVP.
-// Создание формы не обращается к оконной системе.
 // Component is an experimental sealed role; third-party implementations are unsupported.
 type Component interface {
 	Owner() Component
-	Parent() Container
 	Destroy()
 	Destroyed() bool
 	componentIdentity() *component
 }
 
+// Control is a visual child with geometry relative to its parent.
+type Control interface {
+	Component
+	Parent() Container
+	SetParent(Container) error
+	Bounds() (x, y, width, height int)
+	SetBounds(x, y, width, height int) error
+	Anchors() Anchors
+	SetAnchors(Anchors) error
+}
+
 // Container is the experimental visual-parent role implemented by Form and Panel.
 type Container interface {
 	Component
+	ClientSize() (width, height int)
+	SetOnResize(func())
 	containerRole()
 }
 
+// Form — логическая форма и владелец контролов экспериментального MVP.
+// Создание формы не обращается к оконной системе.
 type Form struct {
 	resizable bool
 	minimum   backend.Bounds
@@ -172,7 +184,7 @@ func (f *Form) SetTitle(title string) { f.guardAlive(); f.setText(title) }
 func (c *component) Owner() Component { c.guardAlive(); return c.owner }
 
 // Parent возвращает визуальный контейнер или nil.
-func (c *component) Parent() Container { c.guardAlive(); return c.parent }
+func (c *visual) Parent() Container { c.guardAlive(); return c.parent }
 
 // Text возвращает подготовленный текст контрола.
 func (c *control) Text() string { c.guardAlive(); return c.text }

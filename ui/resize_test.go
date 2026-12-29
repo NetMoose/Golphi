@@ -10,6 +10,7 @@ import (
 
 func init() {
 	extraScenarios["resize-order"] = resizeOrder
+	extraScenarios["resize-clip"] = resizeClip
 	extraScenarios["resize-life"] = resizeLife
 	extraScenarios["resize-panic"] = resizePanic
 }
@@ -190,4 +191,21 @@ func resizePanic() {
 	d.loop = func() { require(d.dispatch() != nil) }
 	err := f.Run()
 	require(err != nil && strings.Contains(err.Error(), "resize failure") && !delivered)
+}
+
+func TestPanelClippingAloneDoesNotResize(t *testing.T) { runGraphScenario(t, "resize-clip") }
+func resizeClip() {
+	d, f, a, b := resizeFixture()
+	require(a.SetBounds(0, 0, 250, 300) == nil && b.SetBounds(0, 0, 400, 300) == nil && b.SetParent(a) == nil)
+	var c Container = b
+	calls := 0
+	c.SetOnResize(func() { calls++ })
+	d.loop = func() {
+		for _, width := range []int{250, 400, 250} {
+			require(a.SetBounds(0, 0, width, 300) == nil && d.dispatch() == nil)
+			w, h := c.ClientSize()
+			require(w == 400 && h == 300 && calls == 1)
+		}
+	}
+	require(f.Run() == nil)
 }
