@@ -118,5 +118,8 @@ func TestContainerSize(t *testing.T) {
 	for _, c := range []Container{f, p} {
 		geometryPanic(t, func() { c.ClientSize() })
 		geometryPanic(t, func() { c.SetOnResize(nil) })
+		geometryPanic(t, func() { c.Controls() })
+		geometryPanic(t, func() { c.ControlCount() })
+		geometryPanic(t, func() { c.Control(0) })
 	}
 }

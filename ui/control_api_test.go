@@ -1,8 +1,9 @@
 package ui_test
 
 import (
-	"github.com/NetMoose/Golphi/ui"
 	"testing"
+
+	"github.com/NetMoose/Golphi/ui"
 )
 
 func TestPublicRoles(t *testing.T) {
@@ -35,5 +36,55 @@ func TestDetachedControl(t *testing.T) {
 	}
 	if x, y, w, h := c.Bounds(); x != 1 || y != 2 || w != 30 || h != 40 || c.Parent() != f || c.Anchors() != anchors {
 		t.Fatal("lost geometry or parent")
+	}
+}
+
+func TestDirectChildren(t *testing.T) {
+	f := ui.NewForm()
+	p, q := ui.NewPanel(f), ui.NewPanel(f)
+	e := ui.NewEdit(f)
+	b := ui.NewButton(f)
+	ui.NewEdit(p)
+	ui.NewSaveDialog(f)
+	if p.SetParent(f) != nil || e.SetParent(p) != nil || q.SetParent(p) != nil || b.SetParent(q) != nil {
+		t.Fatal("setup")
+	}
+	check := func(c ui.Container, want ...ui.Control) {
+		t.Helper()
+		got := c.Controls()
+		if c.ControlCount() != len(want) || len(got) != len(want) {
+			t.Fatalf("children %v want %v", got, want)
+		}
+		for i, v := range want {
+			if c.Control(i) != v || got[i] != v {
+				t.Fatalf("identity at %d", i)
+			}
+		}
+		for _, i := range []int{-1, len(want), len(want) + 1} {
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Errorf("accepted index %d", i)
+					}
+				}()
+				c.Control(i)
+			}()
+		}
+	}
+	check(f, p)
+	check(p, e, q)
+	check(q, b)
+	old := p.Controls()
+	old[0], old[1] = old[1], old[0]
+	check(p, e, q)
+	if p.SetParent(nil) != nil {
+		t.Fatal("detach")
+	}
+	check(f)
+	check(p, e, q)
+	e.Destroy()
+	check(p, q)
+	if !old[1].Destroyed() {
+		t.Fatal("snapshot retained logical lifetime")
 	}
 }

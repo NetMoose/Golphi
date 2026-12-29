@@ -52,3 +52,36 @@ func TestGeneralOwnerValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestBulkTransfersReleaseRemovedChildren(t *testing.T) {
+	f := NewForm()
+	left, right := NewPanel(f), NewPanel(f)
+	for range 512 {
+		if err := NewButton(f).SetParent(left); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 4 {
+		before := left.Controls()
+		for _, child := range before {
+			if err := child.SetParent(right); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if left.ControlCount() != 0 || right.ControlCount() != len(before) {
+			t.Fatal("incorrect membership")
+		}
+		for i, c := range before {
+			if right.Control(i) != c {
+				t.Fatal("transfer changed order")
+			}
+		}
+		for _, slot := range left.children[:cap(left.children)] {
+			if slot != nil {
+				t.Fatal("removed reference retained")
+			}
+		}
+		left, right = right, left
+	}
+	f.Destroy()
+}

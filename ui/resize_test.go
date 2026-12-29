@@ -39,10 +39,13 @@ func sizePanel(p *Panel, w int) { require(p.SetBounds(1, 2, w, 100) == nil) }
 
 func resizeOrder() {
 	d, f, a, b := resizeFixture()
+	// Attachment and peer order are deliberately opposite to creation.
+	require(a.SetParent(nil) == nil && a.SetParent(f) == nil)
+	require(f.Control(0) == b && f.Control(1) == a)
 	inner := NewPanel(f)
 	require(inner.SetParent(a) == nil)
 	var calls string
-	register := func(c interface{ SetOnResize(func()) }, name string) {
+	register := func(c Container, name string) {
 		c.SetOnResize(func() { calls += name })
 	}
 	register(f, "F")

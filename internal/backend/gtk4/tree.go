@@ -93,7 +93,7 @@ type treeTransaction struct {
 	replacements                 map[backend.Peer]backend.Peer
 	oldParent                    backend.Peer
 	root                         backend.Peer
-	form, focus                  uintptr
+	form, focus, oldNext         uintptr
 	moved, committed, rolledBack bool
 }
 
@@ -114,6 +114,7 @@ func (d *driver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, err
 		}
 		tx.root = c.Nodes[0].Peer
 		tx.oldParent = p.parent
+		tx.oldNext = d.api.nextSibling(p.handle)
 		f = d.form(p)
 	} else if c.ToAttached {
 		p, err := d.lookup(c.Target)
@@ -357,6 +358,15 @@ func (tx *treeTransaction) Rollback() error {
 	var err error
 	if tx.moved {
 		err = tx.move(tx.oldParent)
+		// GtkFixed appends on put. Restore the original position before
+		// allocation, while the transaction still fences callbacks.
+		if err == nil && tx.oldNext != 0 {
+			root := d.peers[tx.root].handle
+			d.api.insertBefore(root, d.peers[tx.oldParent].fixed, tx.oldNext)
+			if d.api.nextSibling(root) != tx.oldNext {
+				err = errors.New("GTK sibling order restoration failed")
+			}
+		}
 	}
 	if err == nil {
 		tx.layout()

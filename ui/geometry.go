@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/NetMoose/Golphi/internal/backend"
@@ -134,11 +135,9 @@ func (c *visual) place(bounds backend.Bounds, a Anchors) error {
 	return nil
 }
 
-func orderedChildren(c *component) []*component {
-	children := make([]*component, 0, len(c.children))
-	for child := range c.children {
-		children = append(children, child)
-	}
+// Layout uses creation order without reordering the visual stack.
+func childrenByCreation(c *component) []*component {
+	children := slices.Clone(c.children)
 	sort.Slice(children, func(i, j int) bool { return children[i].order < children[j].order })
 	return children
 }
@@ -159,7 +158,7 @@ func planGeometry(root *component, bounds backend.Bounds) []geometryStep {
 		if c.bounds.Width == b.Width && c.bounds.Height == b.Height {
 			return
 		}
-		for _, child := range orderedChildren(c) {
+		for _, child := range childrenByCreation(c) {
 			if !child.laidOut {
 				continue
 			}

@@ -253,3 +253,84 @@ func logNativeInputEvidence(t *testing.T, d *driver, id backend.Peer, phase stri
 	high, _, _ := d.api["SendMessageW"].Call(p.hwnd, 0xd6, uintptr(hi), 0)
 	t.Logf("NATIVE_INPUT phase=%s peer=%d hwnd=%#x focus=%#x dpi=%d utf16=[%d,%d] caretOK=%d caretErr=%v caret=(%d,%d) lowRaw=%#x low=(%d,%d) highRaw=%#x high=(%d,%d) cached=[%d,%d] known=%t cache=%+v", phase, id, p.hwnd, focus, d.dpi, lo, hi, ok, caretErr, cp.x, cp.y, uint32(low), int16(low), int16(low>>16), uint32(high), int16(high), int16(high>>16), p.selectionAnchor, p.selectionCaret, p.selectionKnown, p.selectionObservation)
 }
+
+func TestNativeSiblingOrderWin32(t *testing.T) {
+	if os.Getenv("GOLPHI_NATIVE_TREE") != "1" {
+		t.Skip("set GOLPHI_NATIVE_TREE=1 on interactive Windows desktop")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	d := New().(*driver)
+	if err := d.Init(backend.Callbacks{}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	bounds := backend.Bounds{Width: 200, Height: 80}
+	create := func(kind backend.Kind, parent backend.Peer, text string) backend.Peer {
+		t.Helper()
+		id, err := d.Create(backend.Config{Kind: kind, Parent: parent, Text: text, Bounds: bounds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	check := func(parent backend.Peer, frontToBack ...backend.Peer) {
+		t.Helper()
+		h, _, _ := d.api["GetWindow"].Call(d.peers[parent].hwnd, 5) // GW_CHILD
+		for i, id := range frontToBack {
+			if h != d.peers[id].hwnd {
+				t.Errorf("parent %d position %d from front: got HWND %x, want peer %d HWND %x", parent, i, h, id, d.peers[id].hwnd)
+				return
+			}
+			h, _, _ = d.api["GetWindow"].Call(h, 2) // GW_HWNDNEXT
+		}
+		if h != 0 {
+			t.Errorf("parent %d: unexpected extra sibling HWND %x", parent, h)
+		}
+	}
+	f := create(backend.Form, 0, "")
+	source := create(backend.Panel, f, "")
+	target := create(backend.Panel, f, "")
+	back := create(backend.Button, source, "B")
+	middle := create(backend.Button, source, "A")
+	front := create(backend.Button, source, "C")
+	other := create(backend.Button, target, "D")
+	if err := d.Show(f); err != nil {
+		t.Fatal(err)
+	}
+	check(f, target, source)
+	check(source, front, middle, back)
+
+	move := backend.TreeChange{FromAttached: true, ToAttached: true, Target: target, Nodes: []backend.TreeNode{
+		{ID: 1, Peer: middle, Kind: backend.Button, Bounds: bounds},
+	}}
+	placed := false
+	adapter := retainedFailAfterPlacement{d: d, placed: func() {
+		placed = true
+		check(target, middle, other)
+		check(source, front, back)
+	}}
+	fatal := func(f *backend.TreeFailure) { t.Fatal(f) }
+	if fail := backend.ApplyTree(adapter, move, func(backend.TreeResult) { t.Fatal("published failed transfer") }, fatal); fail == nil || !placed {
+		t.Fatalf("expected failure after placement, got %v", fail)
+	}
+	check(source, front, middle, back)
+	check(target, other)
+
+	attach := backend.TreeChange{ToAttached: true, Target: target, Nodes: []backend.TreeNode{
+		{ID: 1, Kind: backend.Panel, Bounds: bounds},
+		{ID: 3, Parent: 1, Kind: backend.Button, Text: "B", Bounds: bounds},
+		{ID: 2, Parent: 1, Kind: backend.Button, Text: "A", Bounds: bounds},
+	}}
+	var result backend.TreeResult
+	if fail := backend.ApplyTree(d, attach, func(r backend.TreeResult) { result = r }, fatal); fail != nil {
+		t.Fatal(fail)
+	}
+	panel := result.Bindings[0].Peer
+	check(target, panel, other)
+	check(panel, result.Bindings[2].Peer, result.Bindings[1].Peer)
+}

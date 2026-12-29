@@ -79,3 +79,24 @@ func TestValidateGoNamesReportsConflicts(t *testing.T) {
 		t.Fatalf("exported Unicode identifier rejected: %v", err)
 	}
 }
+
+func TestLegacyControlFieldNames(t *testing.T) {
+	for _, name := range []string{"Control", "Controls", "ControlCount"} {
+		t.Run(name, func(t *testing.T) {
+			raw := strings.Replace(sample, `"id":"edit"`, `"id":"edit","goName":"`+name+`"`, 1)
+			doc, err := forms.Read(strings.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, _, err := doc.Build()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Destroy()
+			doc.AssignGoNames()
+			if err := doc.ValidateGoNames(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected generation conflict for %s, got %v", name, err)
+			}
+		})
+	}
+}

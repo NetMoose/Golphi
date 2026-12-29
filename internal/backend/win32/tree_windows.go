@@ -14,6 +14,7 @@ type treeTransaction struct {
 	input              map[backend.Peer]backend.InputState
 	focus              uintptr
 	oldRoot            peer
+	oldAbove           uintptr
 	created            []backend.Peer
 	result             backend.TreeResult
 	mutated, committed bool
@@ -46,6 +47,8 @@ func (d *driver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, err
 			}
 			if i == 0 {
 				tx.oldRoot = p
+				// GW_HWNDPREV returns zero for the front child (HWND_TOP).
+				tx.oldAbove, _, _ = d.api["GetWindow"].Call(p.hwnd, 3)
 			}
 			if p.kind == backend.Edit {
 				s, err := d.SnapshotInput(n.Peer)
@@ -101,7 +104,7 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 		root := c.Nodes[0].Peer
 		tx.mutated = true
 		if c.ToAttached {
-			if err := d.place(root, c.Target, c.Nodes[0].Bounds); err != nil {
+			if err := d.place(root, c.Target, c.Nodes[0].Bounds, hwndTop); err != nil {
 				return backend.TreeResult{}, err
 			}
 		} else {
@@ -110,8 +113,10 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 	}
 	if c.ToAttached {
 		for _, id := range tx.created {
-			d.api["ShowWindow"].Call(d.peers[id].hwnd, 4)
-		} // SW_SHOWNOACTIVATE
+			if err := d.showChild(d.peers[id].hwnd); err != nil {
+				return backend.TreeResult{}, err
+			}
+		}
 		if err := tx.restoreFocus(false); err != nil {
 			return backend.TreeResult{}, err
 		}
@@ -124,7 +129,7 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 	tx.committed = true
 	return tx.result, nil
 }
-func (d *driver) place(id, parent backend.Peer, b backend.Bounds) error {
+func (d *driver) place(id, parent backend.Peer, b backend.Bounds, after uintptr) error {
 	p, err := d.get(id)
 	if err != nil {
 		return err
@@ -145,7 +150,7 @@ func (d *driver) place(id, parent backend.Peer, b backend.Bounds) error {
 		return err
 	}
 	// SetParent uses window coordinates; reapply logical client coordinates.
-	if _, err = d.call("SetWindowPos", p.hwnd, 0, uintptr(x), uintptr(y), 0, 0, 0x1|0x4|0x10); err != nil {
+	if _, err = d.call("SetWindowPos", p.hwnd, after, uintptr(x), uintptr(y), 0, 0, swpNoSize|swpNoActivate|swpShowWindow); err != nil {
 		return err
 	}
 	p.parent = parent
@@ -211,10 +216,9 @@ func (tx *treeTransaction) Rollback() (err error) {
 	}
 	if tx.mutated {
 		root := tx.change.Nodes[0].Peer
-		if e := d.place(root, tx.oldRoot.parent, tx.oldRoot.bounds); e != nil {
+		if e := d.place(root, tx.oldRoot.parent, tx.oldRoot.bounds, tx.oldAbove); e != nil {
 			errs = append(errs, e)
 		}
-		d.api["ShowWindow"].Call(tx.oldRoot.hwnd, 4)
 	}
 	if e := tx.restoreFocus(true); e != nil {
 		errs = append(errs, e)
