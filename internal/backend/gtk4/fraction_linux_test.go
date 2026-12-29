@@ -10,7 +10,7 @@ import (
 )
 
 // Coordinates are logical except XTEST and screen captures, which use physical pixels.
-func (p *clipProbe) runFraction() {
+func (p *clipProbe) runFraction(stage string) {
 	var factor func(uintptr) int32
 	p.bind(&factor, "gtk_widget_get_scale_factor")
 	scale := int(factor(p.client))
@@ -83,6 +83,13 @@ func (p *clipProbe) runFraction() {
 		}
 		a.remove(p.root, host)
 	}
+	if p.failed {
+		p.t.Fatal("calibration failed")
+	}
+	if stage != "fraction-control" {
+		p.fractionMatrix(scale, area, stage)
+		return
+	}
 	p.fractionalMinimum()
 	if p.failed {
 		p.t.Fatal("geometry calibration failed")
@@ -91,6 +98,11 @@ func (p *clipProbe) runFraction() {
 
 func (p *clipProbe) fractionButton(index int, r image.Rectangle) uintptr {
 	b := p.button()
+	if index == 1 {
+		var addClass func(uintptr, string)
+		p.bind(&addClass, "gtk_widget_add_css_class")
+		addClass(b, "fraction-second")
+	}
 	p.d.api.buttonText(b, []string{"L→7", "2↙R"}[index])
 	p.d.api.size(b, int32(r.Dx()), int32(r.Dy()))
 	return b
