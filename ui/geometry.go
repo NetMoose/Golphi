@@ -96,14 +96,27 @@ func (c *visual) SetBounds(x, y, width, height int) error {
 	}
 	return c.place(backend.Bounds{X: x, Y: y, Width: width, Height: height}, c.anchors)
 }
-func (c *visual) SetLeft(x int) error        { return c.setField(layout.Left, x) }
-func (c *visual) SetTop(y int) error         { return c.setField(layout.Top, y) }
-func (c *visual) SetWidth(width int) error   { return c.setField(layout.Right, width) }
-func (c *visual) SetHeight(height int) error { return c.setField(layout.Bottom, height) }
 
-func (c *visual) setField(field layout.Anchors, v int) error {
+type geometryField uint8
+
+const (
+	fieldLeft geometryField = iota
+	fieldTop
+	fieldWidth
+	fieldHeight
+)
+
+func (c *visual) SetLeft(x int) error { return c.setField(fieldLeft, x) }
+
+func (c *visual) SetTop(y int) error { return c.setField(fieldTop, y) }
+
+func (c *visual) SetWidth(width int) error { return c.setField(fieldWidth, width) }
+
+func (c *visual) SetHeight(height int) error { return c.setField(fieldHeight, height) }
+
+func (c *visual) setField(field geometryField, v int) error {
 	c.checkGeometry()
-	if v < 0 || v == 0 && (field == layout.Right || field == layout.Bottom) {
+	if v < 0 || v == 0 && (field == fieldWidth || field == fieldHeight) {
 		panic("ui: bounds require nonnegative coordinates and positive size")
 	}
 	if err := c.checkLayoutState(); err != nil {
@@ -113,15 +126,15 @@ func (c *visual) setField(field layout.Anchors, v int) error {
 	if c.align != AlignNone {
 		next := c.placement
 		switch {
-		case field == layout.Right && (c.align == AlignLeft || c.align == AlignRight):
+		case field == fieldWidth && (c.align == AlignLeft || c.align == AlignRight):
 			next.request.Width = v
-		case field == layout.Bottom && (c.align == AlignTop || c.align == AlignBottom):
+		case field == fieldHeight && (c.align == AlignTop || c.align == AlignBottom):
 			next.request.Height = v
 		default:
 			return ErrLayoutManaged
 		}
 		if c.parent == nil && !c.hidden {
-			if field == layout.Right {
+			if field == fieldWidth {
 				b.Width = v
 			} else {
 				b.Height = v
@@ -135,13 +148,13 @@ func (c *visual) setField(field layout.Anchors, v int) error {
 		return c.updatePlacement(next)
 	}
 	switch field {
-	case layout.Left:
+	case fieldLeft:
 		b.X = v
-	case layout.Top:
+	case fieldTop:
 		b.Y = v
-	case layout.Right:
+	case fieldWidth:
 		b.Width = v
-	case layout.Bottom:
+	case fieldHeight:
 		b.Height = v
 	}
 	return c.place(b, c.anchors)
@@ -162,7 +175,9 @@ func (c *visual) SetAnchors(a Anchors) error {
 	}
 	return c.place(c.bounds, a)
 }
+
 func (c *component) rebase() { c.baseBounds, c.baseContent = c.bounds, c.parentContent() }
+
 func (c *visual) place(bounds backend.Bounds, a Anchors) error {
 	if err := c.commitGeometry(planGeometry(&c.component, bounds)); err != nil {
 		return err
@@ -227,7 +242,7 @@ func childArea(b backend.Bounds, clip *backend.Bounds) backend.Bounds {
 
 func planGeometry(root *component, bounds backend.Bounds) []geometryStep {
 	var steps []geometryStep
-	area := backend.Bounds{Width: bounds.Width, Height: bounds.Height}
+	area := bounds
 	if root.parent != nil {
 		area = root.parent.componentIdentity().visibleArea()
 	}
@@ -281,6 +296,7 @@ func planNode(steps *[]geometryStep, c *component, b backend.Bounds, clip *backe
 		}
 	}
 }
+
 func sameClip(a, b *backend.Bounds) bool { return a == b || a != nil && b != nil && *a == *b }
 
 func publishGeometry(steps []geometryStep, r *application) {
@@ -324,6 +340,14 @@ func (r *application) applyGeometry(root *component, bounds backend.Bounds) erro
 // The final native operation runs after all bounds writes and before any
 // logical publication. Undo it first on failure, then restore bounds in reverse.
 func (r *application) applyLayout(steps []geometryStep, finish func() (func() error, error)) error {
+	if err := r.writeLayout(steps, finish); err != nil {
+		return err
+	}
+	publishGeometry(steps, r)
+	return nil
+}
+
+func (r *application) writeLayout(steps []geometryStep, finish func() (func() error, error)) error {
 	driver, ok := r.driver.(backend.Geometry)
 	if !ok && (finish == nil || len(steps) > 0) {
 		return errors.New("ui: backend does not support live geometry")
@@ -388,7 +412,10 @@ func (r *application) applyLayout(steps []geometryStep, finish func() (func() er
 	if finish != nil {
 		undo, err := finish()
 		if r.failed {
-			return errors.Join(err, errors.New("ui: visibility transaction aborted"))
+			if err != nil {
+				return err
+			}
+			return errors.New("ui: layout transaction aborted")
 		}
 		if err != nil {
 			var restore error
@@ -398,7 +425,6 @@ func (r *application) applyLayout(steps []geometryStep, finish func() (func() er
 			return rollback(steps, err, restore)
 		}
 	}
-	publishGeometry(steps, r)
 	return nil
 }
 

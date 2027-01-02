@@ -2,9 +2,60 @@ package ui
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/NetMoose/Golphi/internal/backend"
 )
+
+// A parent and its descendants can both be affected by one move or
+// destruction. Plan each visible branch once, including hidden containers
+// whose own child list changed.
+func planContainers(parents map[*component]bool, moving *component) []geometryStep {
+	var steps []geometryStep
+	for p := range parents {
+		if p.Destroyed() {
+			continue
+		}
+		covered := false
+		for a := p; !a.hidden && a.parent != nil; {
+			a = a.parent.componentIdentity()
+			if parents[a] {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			continue
+		}
+		area := p.bounds
+		if p.parent != nil {
+			area = p.parent.componentIdentity().visibleArea()
+		}
+		planNode(&steps, p, p.bounds, p.clip, area, moving)
+	}
+	return steps
+}
+
+// Preview membership in layout order without changing Parent or native stack.
+func planTransfer(root *component, parent Container) []geometryStep {
+	affected := map[*component]bool{}
+	if root.parent != nil {
+		p := root.parent.componentIdentity()
+		affected[p] = true
+		old := p.layoutOrder
+		defer func() { p.layoutOrder = old }()
+		i := slices.Index(old, root)
+		p.layoutOrder = slices.Delete(slices.Clone(old), i, i+1)
+	}
+	if parent != nil {
+		p := parent.componentIdentity()
+		affected[p] = true
+		old := p.layoutOrder
+		defer func() { p.layoutOrder = old }()
+		p.layoutOrder = append(slices.Clone(old), root)
+	}
+	return planContainers(affected, root)
+}
 
 // setParent keeps logical state untouched until the shared coordinator has
 // synchronously committed every native node. No user code runs in publication.
@@ -25,11 +76,22 @@ func (r *application) setParent(root *component, parent Container) error {
 	if change.ToAttached {
 		change.Target = r.peers[parent.componentIdentity()]
 	}
+	plan := planTransfer(root, parent)
+	planned := make(map[*component]geometryStep, len(plan))
+	for _, step := range plan {
+		planned[step.c] = step
+	}
 	for i, c := range nodes {
 		if _, ok := r.driver.(backend.ControlVisibility); change.ToAttached && c.hidden && !ok {
 			return errVisibilityUnsupported
 		}
-		n := backend.TreeNode{Hidden: c.hidden, ID: backend.NodeID(c.order), Peer: r.peers[c], Kind: c.kind, Text: c.text, Bounds: c.bounds, Control: c.controlState}
+		n := backend.TreeNode{Clip: c.clip, Hidden: c.hidden, ID: backend.NodeID(c.order), Peer: r.peers[c], Kind: c.kind, Text: c.text, Bounds: c.bounds, Control: c.controlState}
+		if step, ok := planned[c]; ok {
+			n.Bounds, n.Clip = step.next, step.clip
+		}
+		if _, ok := r.driver.(backend.Allocation); change.ToAttached && n.Clip != nil && !ok {
+			return errAllocationUnsupported
+		}
 		if n.Peer == 0 {
 			n.Input = c.copySavedInput()
 		}
@@ -74,9 +136,15 @@ func (r *application) setParent(root *component, parent Container) error {
 		copy(target, old)
 		target[len(old)] = root
 	}
-	r.treeChanging = true
-	defer func() { r.treeChanging = false }()
-	failure := backend.ApplyTree(r.driver, change, func(result backend.TreeResult) {
+	// Tree handles every moved peer. Only surviving siblings need separate
+	// writes, which must be undone if the final tree transaction fails.
+	var siblings []geometryStep
+	for _, s := range plan {
+		if byID[backend.NodeID(s.c.order)] == nil && r.peers[s.c] != 0 {
+			siblings = append(siblings, s)
+		}
+	}
+	publish := func(result backend.TreeResult) {
 		for _, c := range nodes {
 			p := peers[c]
 			delete(peers, c)
@@ -136,6 +204,10 @@ func (r *application) setParent(root *component, parent Container) error {
 		}
 		r.peers, r.components, r.bindingGenerations = peers, components, generations
 		r.created = created
+		if parent == nil {
+			root.clip = nil
+		}
+		publishGeometry(plan, r)
 		root.rebase()
 		for _, c := range nodes {
 			if !change.ToAttached {
@@ -150,16 +222,19 @@ func (r *application) setParent(root *component, parent Container) error {
 				r.notifyResize(c, backend.Bounds{}, true)
 			}
 		}
-	}, func(failure *backend.TreeFailure) {
+	}
+	fatal := func(failure *backend.TreeFailure) {
 		r.failed = true
 		r.stop()
 		r.failures = append(r.failures, failure)
 		r.driver.Quit()
-	})
-	if failure != nil {
-		return failure
 	}
-	return nil
+	return r.writeLayout(siblings, func() (func() error, error) {
+		if failure := backend.ApplyTree(r.driver, change, publish, fatal); failure != nil {
+			return nil, failure
+		}
+		return nil, nil
+	})
 }
 
 // Each request owns its snapshot; an aborted backend attempt cannot alter the

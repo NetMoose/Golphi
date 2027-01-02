@@ -106,6 +106,7 @@ func (x *treeFakeTransaction) Commit() (backend.TreeResult, error) {
 		if n.Peer != 0 {
 			p := n.Peer
 			x.d.configs[int(p)-1].Parent = parent
+			x.d.configs[int(p)-1].Bounds, x.d.configs[int(p)-1].Clip = n.Bounds, n.Clip
 			resolved[n.ID] = p
 			var input *backend.InputState
 			if n.Kind == backend.Edit {
@@ -119,7 +120,7 @@ func (x *treeFakeTransaction) Commit() (backend.TreeResult, error) {
 			}
 			continue
 		}
-		p, err := x.d.Create(backend.Config{Kind: n.Kind, Text: n.Text, Bounds: n.Bounds, Parent: parent})
+		p, err := x.d.Create(backend.Config{Kind: n.Kind, Text: n.Text, Bounds: n.Bounds, Clip: n.Clip, Parent: parent})
 		if err != nil {
 			return out, err
 		}

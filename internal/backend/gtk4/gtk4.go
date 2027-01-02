@@ -17,6 +17,7 @@ import (
 
 type api struct {
 	controlsAPI
+	overflow                                  func(uintptr, int32)
 	overlayNew                                func() uintptr
 	overlayAdd                                func(uintptr, uintptr)
 	overlayClip                               func(uintptr, uintptr, int32)
@@ -62,6 +63,8 @@ type api struct {
 }
 type peer struct {
 	handle, fixed, client uintptr
+	host, layer           uintptr // stable stacking unit and its unmeasured GtkFixed
+	clip                  *backend.Bounds
 	content, buffer       uintptr
 	signalObject          uintptr
 	kind                  backend.Kind
@@ -228,7 +231,7 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 		p any
 		n string
 	}{
-		{&a.overlayNew, "gtk_overlay_new"}, {&a.overlayAdd, "gtk_overlay_add_overlay"}, {&a.overlayClip, "gtk_overlay_set_clip_overlay"},
+		{&a.overflow, "gtk_widget_set_overflow"}, {&a.overlayNew, "gtk_overlay_new"}, {&a.overlayAdd, "gtk_overlay_add_overlay"}, {&a.overlayClip, "gtk_overlay_set_clip_overlay"},
 		{&a.move, "gtk_fixed_move"}, {&a.mapped, "gtk_widget_get_mapped"},
 		{&a.allocate, "gtk_widget_allocate"}, {&a.computeBounds, "gtk_widget_compute_bounds"}, {&a.translate, "gsk_transform_translate"}, {&a.width, "gtk_widget_get_width"}, {&a.height, "gtk_widget_get_height"}, {&a.editableDelegate, "gtk_editable_get_delegate"}, {&a.scrollNew, "gtk_scrolled_window_new"}, {&a.scrollChild, "gtk_scrolled_window_set_child"}, {&a.scrollPolicy, "gtk_scrolled_window_set_policy"}, {&a.scrollGetChild, "gtk_scrolled_window_get_child"}, {&a.scrollFocus, "gtk_viewport_set_scroll_to_focus"}, {&a.widgetParent, "gtk_widget_get_parent"}, {&a.windowFocus, "gtk_window_get_focus"}, {&a.setFocus, "gtk_window_set_focus"}, {&a.selectRegion, "gtk_editable_select_region"}, {&a.position, "gtk_editable_get_position"}, {&a.selection, "gtk_editable_get_selection_bounds"}, {&a.initCheck, "gtk_init_check"}, {&a.windowNew, "gtk_window_new"}, {&a.fixedNew, "gtk_fixed_new"}, {&a.entryNew, "gtk_entry_new"}, {&a.buttonNew, "gtk_button_new_with_label"}, {&a.labelNew, "gtk_label_new"},
 		{&a.refSink, "g_object_ref_sink"}, {&a.unref, "g_object_unref"}, {&a.windowDestroy, "gtk_window_destroy"}, {&a.windowChild, "gtk_window_set_child"}, {&a.windowSize, "gtk_window_set_default_size"}, {&a.resizable, "gtk_window_set_resizable"}, {&a.size, "gtk_widget_set_size_request"}, {&a.put, "gtk_fixed_put"}, {&a.remove, "gtk_fixed_remove"},
@@ -279,7 +282,7 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 	if err := validText(c.Text); err != nil {
 		return 0, err
 	}
-	if err := validDimensions(c.Bounds); err != nil {
+	if err := validAllocation(c.Bounds, c.Clip); err != nil {
 		return 0, err
 	}
 	if err := validateControlState(c.Kind, c.Control); err != nil {
@@ -370,8 +373,23 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 			a.scrollChild(p.handle, p.fixed)
 			a.scrollFocus(a.scrollGetChild(p.handle), 0)
 		}
-		a.size(p.handle, int32(c.Bounds.Width), int32(c.Bounds.Height))
-		a.put(parent.fixed, p.handle, float64(c.Bounds.X), float64(c.Bounds.Y))
+		// Keep the same host when Align is toggled. Removing the widget
+		// to install a clip later would unroot its entire focused subtree.
+		p.host = a.overlayNew()
+		if p.host == 0 {
+			_ = d.Destroy(id)
+			return 0, errors.New("GTK clip host creation failed")
+		}
+		a.refSink(p.host)
+		p.layer = a.fixedNew()
+		if p.layer == 0 {
+			_ = d.Destroy(id)
+			return 0, errors.New("GTK clip layer creation failed")
+		}
+		a.overlayAdd(p.host, p.layer)
+		a.put(p.layer, p.handle, 0, 0)
+		a.put(parent.fixed, p.host, 0, 0)
+		d.place(p, parent, c.Bounds, c.Clip)
 	}
 	if err := d.SetText(id, c.Text); err != nil {
 		_ = d.Destroy(id)
@@ -459,8 +477,11 @@ func (d *driver) Destroy(id backend.Peer) error {
 			d.cancelFileDialog()
 		}
 		d.api.windowDestroy(p.handle)
-	} else if parent := d.peers[p.parent]; parent != nil {
-		d.api.remove(parent.fixed, p.handle)
+	} else if p.host != 0 {
+		if parent := d.peers[p.parent]; parent != nil && d.api.widgetParent(p.host) == parent.fixed {
+			d.api.remove(parent.fixed, p.host)
+		}
+		d.api.unref(p.host)
 	}
 	d.api.unref(p.handle)
 	return nil
@@ -526,7 +547,7 @@ func (d *driver) Show(id backend.Peer) error {
 	if p.kind == backend.Form {
 		d.api.present(p.handle)
 	} else {
-		d.api.visible(p.handle, 1)
+		d.setLocalVisibility(p, 1)
 	}
 	return nil
 }

@@ -25,10 +25,14 @@ const (
 var ErrLayoutManaged = errors.New("ui: geometry managed by layout")
 
 func (c *visual) Align() Align { c.checkGeometry(); return c.align }
-func (c *visual) Left() int    { c.checkGeometry(); return c.bounds.X }
-func (c *visual) Top() int     { c.checkGeometry(); return c.bounds.Y }
-func (c *visual) Width() int   { c.checkGeometry(); return c.bounds.Width }
-func (c *visual) Height() int  { c.checkGeometry(); return c.bounds.Height }
+
+func (c *visual) Left() int { c.checkGeometry(); return c.bounds.X }
+
+func (c *visual) Top() int { c.checkGeometry(); return c.bounds.Y }
+
+func (c *visual) Width() int { c.checkGeometry(); return c.bounds.Width }
+
+func (c *visual) Height() int { c.checkGeometry(); return c.bounds.Height }
 
 func (c *component) checkLayoutState() error {
 	if c.ownerRoot().closing {
@@ -71,11 +75,13 @@ func insets(l, t, r, b int) layout.Insets {
 	}
 	return v
 }
+
 func (c *visual) Margins() (left, top, right, bottom int) {
 	c.checkGeometry()
 	m := c.margins
 	return m.Left, m.Top, m.Right, m.Bottom
 }
+
 func (c *visual) SetMargins(left, top, right, bottom int) error {
 	c.checkGeometry()
 	next := c.placement
@@ -85,25 +91,30 @@ func (c *visual) SetMargins(left, top, right, bottom int) error {
 	}
 	return c.updatePlacement(next)
 }
+
 func (c *component) content() backend.Bounds {
 	return layout.Content(c.bounds.Width, c.bounds.Height, c.padding)
 }
+
 func (c *component) parentContent() backend.Bounds {
 	if c.parent == nil {
 		return backend.Bounds{}
 	}
 	return c.parent.componentIdentity().content()
 }
+
 func (c *component) contentRect() (x, y, width, height int) {
 	c.checkGeometry()
 	b := c.content()
 	return b.X, b.Y, b.Width, b.Height
 }
+
 func (c *component) getPadding() (left, top, right, bottom int) {
 	c.checkGeometry()
 	p := c.padding
 	return p.Left, p.Top, p.Right, p.Bottom
 }
+
 func (c *component) setPadding(l, t, r, b int) error {
 	c.checkGeometry()
 	next := c.placement
@@ -113,13 +124,19 @@ func (c *component) setPadding(l, t, r, b int) error {
 	}
 	return c.updatePlacement(next)
 }
-func (f *Form) ContentRect() (x, y, width, height int)   { return f.contentRect() }
-func (p *Panel) ContentRect() (x, y, width, height int)  { return p.contentRect() }
-func (f *Form) Padding() (left, top, right, bottom int)  { return f.getPadding() }
+
+func (f *Form) ContentRect() (x, y, width, height int) { return f.contentRect() }
+
+func (p *Panel) ContentRect() (x, y, width, height int) { return p.contentRect() }
+
+func (f *Form) Padding() (left, top, right, bottom int) { return f.getPadding() }
+
 func (p *Panel) Padding() (left, top, right, bottom int) { return p.getPadding() }
+
 func (f *Form) SetPadding(left, top, right, bottom int) error {
 	return f.setPadding(left, top, right, bottom)
 }
+
 func (p *Panel) SetPadding(left, top, right, bottom int) error {
 	return p.setPadding(left, top, right, bottom)
 }
@@ -132,6 +149,7 @@ func (c *visual) LayoutIndex() int {
 	}
 	return slices.Index(c.parent.componentIdentity().layoutOrder, &c.component)
 }
+
 func (c *visual) SetLayoutIndex(index int) error {
 	from := c.LayoutIndex()
 	if err := c.checkLayoutState(); err != nil {
@@ -156,8 +174,11 @@ func (c *visual) SetLayoutIndex(index int) error {
 	p.layoutOrder = next
 	return nil
 }
+
 func (c *visual) LayoutBefore(other Control) error { return c.layoutRelative(other, false) }
-func (c *visual) LayoutAfter(other Control) error  { return c.layoutRelative(other, true) }
+
+func (c *visual) LayoutAfter(other Control) error { return c.layoutRelative(other, true) }
+
 func (c *visual) layoutRelative(other Control, after bool) error {
 	from := c.LayoutIndex()
 	if from < 0 || other == nil || reflect.ValueOf(other).IsNil() || other.Destroyed() || other.componentIdentity() == &c.component || other.Parent() != c.parent {
