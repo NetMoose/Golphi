@@ -174,16 +174,16 @@ func (r *application) resizeClient(c *component, width, height int) {
 		return
 	}
 	if width <= 0 || height <= 0 {
-		r.failGeometry(errors.New("ui: invalid native client size"))
+		r.failLayout(errors.New("ui: invalid native client size"))
 		return
 	}
 	if err := r.applyGeometry(c, backend.Bounds{Width: width, Height: height}); err != nil && !r.failed {
 		// An externally resized window cannot be rolled back by the setter.
-		r.failGeometry(fmt.Errorf("ui: native client resize: %w", err))
+		r.failLayout(fmt.Errorf("ui: native client resize: %w", err))
 	}
 }
 
-func (r *application) failGeometry(err error) {
+func (r *application) failLayout(err error) {
 	r.failed = true
 	r.stop()
 	r.failures = append(r.failures, err)
@@ -223,7 +223,7 @@ func (r *application) applyGeometry(root *component, bounds backend.Bounds) erro
 			}
 			if rollback != nil {
 				err = errors.Join(err, fmt.Errorf("ui: geometry rollback: %w", rollback))
-				r.failGeometry(err)
+				r.failLayout(err)
 			}
 			return err
 		}

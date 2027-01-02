@@ -2,8 +2,11 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/NetMoose/Golphi/internal/backend"
 )
 
 // ErrIndexOutOfRange indicates a position outside the parent's collection.
@@ -25,7 +28,8 @@ func (c *visual) SetZIndex(index int) error {
 		return errors.New("ui: cannot reorder a control without a parent")
 	}
 	p := c.parent.componentIdentity()
-	if c.ownerRoot().closing {
+	root := c.ownerRoot()
+	if root.closing {
 		return errClosing
 	}
 	r, _ := c.runtime.(*application)
@@ -41,8 +45,13 @@ func (c *visual) SetZIndex(index int) error {
 	next := slices.Clone(p.children)
 	next = slices.Delete(next, from, from+1)
 	next = slices.Insert(next, index, &c.component)
-	if c.attached() && c.ownerRoot().started {
-		return errors.New("ui: backend does not support live reordering")
+	if root.started && c.attached() {
+		if r == nil {
+			return errors.New("ui: form runtime is unavailable")
+		}
+		if err := r.reorder(&c.component, p.children, from, next, index); err != nil {
+			return err
+		}
 	}
 	p.children = next
 	return nil
@@ -68,7 +77,8 @@ func (c *visual) MoveBelow(other Control) error { return c.moveRelative(other, f
 
 func (c *visual) moveRelative(other Control, above bool) error {
 	from := c.ZIndex()
-	if from < 0 || other == nil || reflect.ValueOf(other).IsNil() || other.Destroyed() || other.componentIdentity() == &c.component || other.Parent() != c.parent {
+	if from < 0 || other == nil || reflect.ValueOf(other).IsNil() ||
+		other.Destroyed() || other.componentIdentity() == &c.component || other.Parent() != c.parent {
 		return errors.New("ui: expected a distinct live sibling")
 	}
 	// Find the sibling's position after removing this control.
@@ -80,4 +90,39 @@ func (c *visual) moveRelative(other Control, above bool) error {
 		index++
 	}
 	return c.SetZIndex(index)
+}
+
+// Only the moving peer changes position. Its previous successor is enough
+// to restore the full stack, including when a failed call moved it first.
+func (r *application) reorder(c *component, old []*component, from int, next []*component, to int) error {
+	driver, ok := r.driver.(backend.SiblingOrder)
+	if !ok {
+		return errors.New("ui: backend does not support live reordering")
+	}
+	successor := func(children []*component, index int) (backend.Peer, bool) {
+		if index+1 == len(children) {
+			return 0, true
+		}
+		peer := r.peers[children[index+1]]
+		return peer, peer != 0
+	}
+	id := r.peers[c]
+	previous, oldOK := successor(old, from)
+	before, newOK := successor(next, to)
+	if id == 0 || !oldOK || !newOK {
+		return errors.New("ui: stacking peer unavailable")
+	}
+	r.treeChanging = true
+	defer func() { r.treeChanging = false }()
+	err := driver.SetSiblingOrder(id, before)
+	if r.failed {
+		return errors.Join(err, errors.New("ui: stacking transaction aborted"))
+	}
+	if err != nil {
+		if rollback := driver.SetSiblingOrder(id, previous); rollback != nil {
+			err = errors.Join(err, fmt.Errorf("ui: stacking rollback: %w", rollback))
+			r.failLayout(err)
+		}
+	}
+	return err
 }

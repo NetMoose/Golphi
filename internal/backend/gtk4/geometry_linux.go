@@ -56,3 +56,34 @@ func (d *driver) deliverClientSizes() {
 		}
 	}
 }
+
+// SetSiblingOrder reorders the outer widget in place. Keeping the same
+// GtkFixed parent preserves the layout child, focus and signal bindings.
+func (d *driver) SetSiblingOrder(id, before backend.Peer) error {
+	p, err := d.lookup(id)
+	if err != nil {
+		return err
+	}
+	parent := d.peers[p.parent]
+	if parent == nil || parent.fixed == 0 || d.api.widgetParent(p.handle) != parent.fixed {
+		return errors.New("GTK stacking requires a child of a fixed container")
+	}
+	var next uintptr
+	if before != 0 {
+		sibling, err := d.lookup(before)
+		if err != nil {
+			return err
+		}
+		if sibling == p || sibling.parent != p.parent || d.api.widgetParent(sibling.handle) != parent.fixed {
+			return errors.New("GTK stacking requires distinct siblings")
+		}
+		next = sibling.handle
+	}
+	if d.api.nextSibling(p.handle) != next {
+		d.api.insertBefore(p.handle, parent.fixed, next)
+		if d.api.nextSibling(p.handle) != next {
+			return errors.New("GTK sibling order mismatch")
+		}
+	}
+	return nil
+}

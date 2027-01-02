@@ -21,7 +21,34 @@ func TestNativeControlStack(t *testing.T) {
 	runExtendedControlsScenario(t, "control-stack")
 }
 
+type stackZDriver struct{ nativeObserver }
+
+func (d *stackZDriver) SetSiblingOrder(id, before backend.Peer) error {
+	return d.Driver.(backend.SiblingOrder).SetSiblingOrder(id, before)
+}
+
+func (d *nativeObserver) handle(app *application, c *component) uintptr {
+	peers := reflect.ValueOf(d.Driver).Elem().FieldByName("peers")
+	return uintptr(peers.MapIndex(reflect.ValueOf(app.peers[c])).Elem().FieldByName("handle").Uint())
+}
+
+func (d *nativeObserver) library() uintptr {
+	return uintptr(reflect.ValueOf(d.Driver).Elem().FieldByName("library").Uint())
+}
+
 type stackDriver struct{ nativeObserver }
+
+var errAfterRaise = errors.New("injected failure after GTK raise")
+
+func (d *stackDriver) SetSiblingOrder(id, before backend.Peer) error {
+	if err := d.Driver.(backend.SiblingOrder).SetSiblingOrder(id, before); err != nil {
+		return err
+	}
+	if before == 0 {
+		return errAfterRaise
+	}
+	return nil
+}
 
 func (d *stackDriver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, error) {
 	if c.FromAttached && c.ToAttached {
@@ -51,12 +78,8 @@ func controlStackScenario() {
 	newDriver = func() backend.Driver { return d }
 	d.start = func() {
 		app := f.runtime.(*application)
-		state := reflect.ValueOf(d.Driver).Elem()
-		handle := func(c *component) uintptr {
-			id := app.peers[c]
-			return uintptr(state.FieldByName("peers").MapIndex(reflect.ValueOf(id)).Elem().FieldByName("handle").Uint())
-		}
-		probe := newStackProbe(uintptr(state.FieldByName("library").Uint()))
+		handle := func(c *component) uintptr { return d.handle(app, c) }
+		probe := newStackProbe(d.library())
 		go func() {
 			x := openExtendedControlInput()
 			defer x.close()
@@ -69,18 +92,20 @@ func controlStackScenario() {
 			for _, phase := range []struct {
 				name  string
 				color uint32
-			}{{"startup", 0xff00ff}, {"reattach", 0x00ffff}, {"rollback", 0xffff00}} {
+			}{{"startup", 0xff00ff}, {"reattach", 0x00ffff}, {"rollback", 0xffff00}, {"restore", 0x00ff00}} {
 				call(func() {
 					switch phase.name {
 					case "reattach":
 						require(panel.SetParent(nil) == nil && panel.SetParent(f) == nil)
+					case "restore":
+						require(errors.Is(b.BringToFront(), errAfterRaise))
 					case "rollback":
 						var failure *backend.TreeFailure
 						require(errors.As(b.SetParent(f), &failure) && !failure.Fatal())
 						require(failure.Cause.Error() == "unknown GTK peer" && b.Parent() == panel)
 					}
 					require(slices.Equal(snapshot, []Control{b, a}) && slices.Equal(panel.Controls(), snapshot))
-					require(panel.Control(0) == b && panel.Control(1) == a)
+					require(panel.Control(0) == b && panel.Control(1) == a && b.ZIndex() == 0 && a.ZIndex() == 1)
 					probe.addClass(handle(&a.component), phase.name)
 					clicks = ""
 				})
@@ -125,9 +150,14 @@ type stackProbe struct {
 	pick     func(uintptr, float64, float64, uint32) uintptr
 	parent   func(uintptr) uintptr
 	pixel    func(uintptr, int32) uint32
+	pixelAt  func(uintptr, int32, int32) uint32
 }
 
 func newStackProbe(lib uintptr) stackProbe {
+	return newStackProbeWithCSS(lib, "button {background: #0000ff; transition: none;} button.startup {background: #ff00ff;} button.reattach {background: #00ffff;} button.rollback {background: #ffff00;} button.restore {background: #00ff00;}")
+}
+
+func newStackProbeWithCSS(lib uintptr, cssText string) stackProbe {
 	bind := func(fn any, name string) { purego.RegisterLibFunc(fn, lib, name) }
 	var p stackProbe
 	bind(&p.addClass, "gtk_widget_add_css_class")
@@ -143,7 +173,7 @@ func newStackProbe(lib uintptr) stackProbe {
 	bind(&add, "gtk_style_context_add_provider_for_display")
 	bind(&unref, "g_object_unref")
 	css := cssNew()
-	load(css, "button {background: #0000ff; transition: none;} button.startup {background: #ff00ff;} button.reattach {background: #00ffff;} button.rollback {background: #ffff00;}", -1)
+	load(css, cssText, -1)
 	add(display(), css, 800)
 	unref(css)
 
@@ -159,9 +189,10 @@ func newStackProbe(lib uintptr) stackProbe {
 	bind(&root, "XDefaultRootWindow")
 	bind(&get, "XGetImage")
 	bind(&destroy, "XDestroyImage")
-	p.pixel = func(d uintptr, x int32) uint32 {
+	p.pixel = func(d uintptr, x int32) uint32 { return p.pixelAt(d, x, stackY) }
+	p.pixelAt = func(d uintptr, x, y int32) uint32 {
 		const zPixmap = 2
-		im := get(d, root(d), x, stackY, 1, 1, ^uintptr(0), zPixmap)
+		im := get(d, root(d), x, y, 1, 1, ^uintptr(0), zPixmap)
 		require(im != nil)
 		defer destroy(im)
 		require(im.depth == 24 && im.bits == 32 && im.order == 0)
