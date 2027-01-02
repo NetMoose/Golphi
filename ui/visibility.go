@@ -36,6 +36,8 @@ func (c *visual) SetVisible(visible bool) error {
 		c.hidden = !visible
 		steps = planGeometry(p, p.bounds)
 		c.hidden = visible
+	} else if visible {
+		steps = planGeometry(&c.component, c.detachedBounds())
 	}
 	if root.started && c.attached() {
 		if r == nil || r.peers[&c.component] == 0 {
@@ -53,6 +55,9 @@ func (c *visual) SetVisible(visible bool) error {
 		}
 	} else {
 		publishGeometry(steps, nil)
+	}
+	if !visible {
+		c.hiddenContent = c.parentContent()
 	}
 	c.hidden = !visible
 	return nil

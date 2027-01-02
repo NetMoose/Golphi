@@ -12,10 +12,14 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-func init() { extraScenarios["visibility-layout"] = visibilityLayoutScenario }
+func init() {
+	extraScenarios["visibility-layout"] = func() { visibilityLayoutScenario(0) }
+	extraScenarios["visibility-constrained"] = func() { visibilityLayoutScenario(500) }
+}
 
 func TestNativeVisibilityLayout(t *testing.T) {
 	runExtendedControlsScenario(t, "visibility-layout")
+	runExtendedControlsScenario(t, "visibility-constrained")
 }
 
 type failingShowObserver struct {
@@ -39,7 +43,11 @@ func (d *failingShowObserver) SetControlVisible(id backend.Peer, visible bool) (
 	}, errAfterShow
 }
 
-func visibilityLayoutScenario() {
+func visibilityLayoutScenario(maxWidth int) {
+	want := 600
+	if maxWidth != 0 {
+		want = maxWidth
+	}
 	f := NewForm()
 	f.SetClientSize(1250, 180)
 	parent, p := NewPanel(f), NewPanel(f)
@@ -47,7 +55,8 @@ func visibilityLayoutScenario() {
 	require(parent.SetBounds(0, 0, 800, 100) == nil && parent.SetParent(f) == nil)
 	require(p.SetBounds(0, 0, 200, 100) == nil && p.SetAnchors(AnchorLeft|AnchorRight) == nil && p.SetParent(parent) == nil)
 	require(bar.SetBounds(0, 0, 200, 100) == nil && bar.SetAnchors(AnchorLeft|AnchorRight) == nil && bar.SetParent(p) == nil)
-	d := &failingShowObserver{}
+	require(p.SetConstraints(Constraints{MaxWidth: maxWidth}) == nil)
+	d := &alignedObserver{}
 	d.nativeObserver = nativeObserver{Driver: newDriver(), destroyed: make(map[backend.Peer]bool), destroyCalls: make(map[backend.Peer]int)}
 	newDriver = func() backend.Driver { return d }
 	var widths []int
@@ -68,7 +77,7 @@ func visibilityLayoutScenario() {
 		watch := func() {
 			afterVisibilityPaint(lib, window, func() {
 				pixel := func(col int32) uint32 { return probe.pixelAt(x.display, col, 50) }
-				painted <- frame{width(widget), pixel(50), pixel(599), pixel(600)}
+				painted <- frame{width(widget), pixel(50), pixel(int32(want - 1)), pixel(int32(want))}
 			})
 		}
 		watch()
@@ -96,15 +105,15 @@ func visibilityLayoutScenario() {
 			require(hidden.first == 0xffffff && hidden.last == 0xffffff)
 			call(func() {
 				require(slices.Equal(widths, []int{200}) && p.SetVisible(true) == nil)
-				require(p.Visible() && p.bounds.Width == 600 && bar.bounds.Width == 600)
+				require(p.Visible() && p.bounds.Width == want && bar.bounds.Width == want)
 				watch()
 			})
 			shown := <-painted
-			fmt.Printf("initial width %d, after failed show #%06x, first visible frame width %d, x=599 #%06x x=600 #%06x\n", initial.width, hidden.first, shown.width, shown.last, shown.outside)
-			require(shown == (frame{600, 0xff00ff, 0xff00ff, 0xffffff}))
+			fmt.Printf("initial width %d, after failed show #%06x, first visible frame width %d, last #%06x outside #%06x\n", initial.width, hidden.first, shown.width, shown.last, shown.outside)
+			require(shown == (frame{int32(want), 0xff00ff, 0xff00ff, 0xffffff}))
 			call(func() {
 				fmt.Printf("OnResize widths %v\n", widths)
-				require(slices.Equal(widths, []int{200, 600}))
+				require(slices.Equal(widths, []int{200, want}))
 				f.Destroy()
 			})
 		}()

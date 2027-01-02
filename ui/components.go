@@ -23,6 +23,12 @@ type Control interface {
 	Component
 	Parent() Container
 	SetParent(Container) error
+	Constraints() Constraints
+	SetConstraints(Constraints) error
+	HorizontalAlignment() Justify
+	SetHorizontalAlignment(Justify) error
+	VerticalAlignment() Justify
+	SetVerticalAlignment(Justify) error
 	Align() Align
 	SetAlign(Align) error
 	LayoutIndex() int
@@ -96,20 +102,21 @@ var nextComponentOrder uint64
 
 type component struct {
 	placement
-	laidOut      bool
-	hidden       bool
-	order        uint64
-	kind         backend.Kind
-	owner        Component
-	parent       Container
-	owned        map[*component]struct{}
-	layoutOrder  []*component
-	clip         *backend.Bounds
-	children     []*component // direct visual children, rear to front
-	public       Control      // original concrete instance for visual children
-	text         string
-	canvas       *designersurface.Surface
-	controlState backend.ControlState
+	laidOut       bool
+	hidden        bool
+	hiddenContent backend.Bounds // parent content at the last layout before hiding
+	order         uint64
+	kind          backend.Kind
+	owner         Component
+	parent        Container
+	owned         map[*component]struct{}
+	layoutOrder   []*component
+	clip          *backend.Bounds
+	children      []*component // direct visual children, rear to front
+	public        Control      // original concrete instance for visual children
+	text          string
+	canvas        *designersurface.Surface
+	controlState  backend.ControlState
 	// savedInput belongs to logical preparation/detachment, never live peers.
 	savedInput *backend.InputState
 	// Native parent at logical destruction, while the peer awaits callback-safe release.
@@ -185,6 +192,7 @@ func (c *component) init(owner Component, kind backend.Kind) {
 	c.order = nextComponentOrder
 	c.owner, c.kind = owner, kind
 	c.bounds = backend.Bounds{Width: 120, Height: 28}
+	c.baseBounds = c.bounds
 	c.anchors = AnchorLeft | AnchorTop
 	o := owner.componentIdentity()
 	if o.owned == nil {
@@ -276,6 +284,7 @@ func (c *visual) SetParent(parent Container) error {
 		}
 		return errors.New("ui: form runtime is unavailable")
 	}
+	basis := c.manualRequest()
 	plan := planTransfer(&c.component, parent)
 	c.unlink()
 	c.parent = parent
@@ -288,6 +297,7 @@ func (c *visual) SetParent(parent Container) error {
 		p.layoutOrder = append(p.layoutOrder, &c.component)
 	}
 	publishGeometry(plan, nil)
+	c.baseBounds = basis
 	c.rebase()
 	return nil
 }

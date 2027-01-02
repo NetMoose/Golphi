@@ -19,6 +19,7 @@ const (
 )
 
 type placement struct {
+	constraints      layout.Constraints
 	anchors          Anchors
 	baseBounds       backend.Bounds
 	baseContent      backend.Bounds
@@ -122,7 +123,6 @@ func (c *visual) setField(field geometryField, v int) error {
 	if err := c.checkLayoutState(); err != nil {
 		return err
 	}
-	b := c.bounds
 	if c.align != AlignNone {
 		next := c.placement
 		switch {
@@ -133,20 +133,9 @@ func (c *visual) setField(field geometryField, v int) error {
 		default:
 			return ErrLayoutManaged
 		}
-		if c.parent == nil && !c.hidden {
-			if field == fieldWidth {
-				b.Width = v
-			} else {
-				b.Height = v
-			}
-			if err := c.place(b, c.anchors); err != nil {
-				return err
-			}
-			c.request = next.request
-			return nil
-		}
 		return c.updatePlacement(next)
 	}
+	b := c.manualRequest()
 	switch field {
 	case fieldLeft:
 		b.X = v
@@ -173,16 +162,31 @@ func (c *visual) SetAnchors(a Anchors) error {
 		c.anchors = a
 		return nil
 	}
-	return c.place(c.bounds, a)
+	request := c.manualRequest()
+	if c.laidOut && a != c.anchors {
+		// Changing anchors on a live control establishes a new baseline
+		// without shifting the currently displayed rectangle.
+		adjusted := c.constraints.ResolveContent(request, backend.Bounds{}, backend.Bounds{}, layout.Anchors(a))
+		request.X += c.bounds.X - adjusted.X
+		request.Y += c.bounds.Y - adjusted.Y
+	}
+	return c.place(request, a)
 }
 
-func (c *component) rebase() { c.baseBounds, c.baseContent = c.bounds, c.parentContent() }
+func (c *component) rebase() {
+	c.baseContent = c.parentContent()
+	if c.hidden {
+		c.hiddenContent = c.baseContent
+	}
+}
 
 func (c *visual) place(bounds backend.Bounds, a Anchors) error {
-	if err := c.commitGeometry(planGeometry(&c.component, bounds)); err != nil {
+	content := c.parentContent()
+	next := c.constraints.ResolveContent(bounds, content, content, layout.Anchors(a))
+	if err := c.commitGeometry(planGeometry(&c.component, next)); err != nil {
 		return err
 	}
-	c.anchors = a
+	c.baseBounds, c.anchors = bounds, a
 	c.rebase()
 	return nil
 }
@@ -196,7 +200,11 @@ func (c *component) updatePlacement(next placement) error {
 	}
 	old := c.placement
 	c.placement = next
-	plan := planGeometry(root, root.bounds)
+	bounds := root.bounds
+	if root == c && c.parent == nil && c.form == nil && !c.hidden {
+		bounds = c.detachedBounds()
+	}
+	plan := planGeometry(root, bounds)
 	c.placement = old
 	if err := root.commitGeometry(plan); err != nil {
 		return err
@@ -248,7 +256,7 @@ func planGeometry(root *component, bounds backend.Bounds) []geometryStep {
 	}
 	clip := root.clip
 	if root.align == AlignNone {
-		clip = nil
+		clip = root.manualClip(bounds, area)
 	}
 	planNode(&steps, root, bounds, clip, area, nil)
 	return steps
@@ -286,11 +294,14 @@ func planNode(steps *[]geometryStep, c *component, b backend.Bounds, clip *backe
 			var limit *backend.Bounds
 			if child.align != AlignNone {
 				var strip backend.Bounds
-				next, strip, rest = layout.Strip(rest, layout.Align(child.align), child.request.Width, child.request.Height, child.margins)
+				next, strip, rest = child.constraints.Strip(rest, layout.Align(child.align), child.request.Width, child.request.Height, child.margins)
 				clipped := intersect(strip, area)
 				limit = &clipped
-			} else if child.laidOut && child != moving {
-				next = layout.ResolveContent(child.baseBounds, child.baseContent, content, layout.Anchors(child.anchors))
+			} else {
+				if child != moving {
+					next = child.manualBounds(content)
+				}
+				limit = child.manualClip(next, area)
 			}
 			planNode(steps, child, next, limit, area, moving)
 		}
