@@ -121,7 +121,10 @@ func (r *application) prepareForm(f *Form, attempt *[]preparedPeer) error {
 		if _, ok := r.driver.(backend.ControlVisibility); c.hidden && !ok {
 			return errVisibilityUnsupported
 		}
-		cfg := backend.Config{Hidden: c.hidden, Kind: c.kind, Parent: parent, Text: c.text, Bounds: c.bounds, Input: c.copySavedInput(), Control: c.controlState}
+		if _, ok := r.driver.(backend.Allocation); c.clip != nil && !ok {
+			return errAllocationUnsupported
+		}
+		cfg := backend.Config{Clip: c.clip, Hidden: c.hidden, Kind: c.kind, Parent: parent, Text: c.text, Bounds: c.bounds, Input: c.copySavedInput(), Control: c.controlState}
 		if c.form != nil {
 			cfg.Resizable = f.resizable
 			cfg.MinClientSize = f.minimum

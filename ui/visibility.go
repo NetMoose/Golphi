@@ -31,8 +31,11 @@ func (c *visual) SetVisible(visible bool) error {
 	}
 
 	var steps []geometryStep
-	if visible && c.laidOut && c.parent != nil {
-		steps = planGeometry(&c.component, c.resolveBounds(c.parent.componentIdentity().bounds))
+	if c.parent != nil {
+		p := c.parent.componentIdentity()
+		c.hidden = !visible
+		steps = planGeometry(p, p.bounds)
+		c.hidden = visible
 	}
 	if root.started && c.attached() {
 		if r == nil || r.peers[&c.component] == 0 {
@@ -49,9 +52,7 @@ func (c *visual) SetVisible(visible bool) error {
 			return err
 		}
 	} else {
-		for _, s := range steps {
-			s.c.bounds = s.next
-		}
+		publishGeometry(steps, nil)
 	}
 	c.hidden = !visible
 	return nil

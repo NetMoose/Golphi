@@ -23,6 +23,22 @@ type Control interface {
 	Component
 	Parent() Container
 	SetParent(Container) error
+	Align() Align
+	SetAlign(Align) error
+	LayoutIndex() int
+	SetLayoutIndex(int) error
+	LayoutBefore(Control) error
+	LayoutAfter(Control) error
+	Margins() (left, top, right, bottom int)
+	SetMargins(left, top, right, bottom int) error
+	Left() int
+	Top() int
+	Width() int
+	Height() int
+	SetLeft(int) error
+	SetTop(int) error
+	SetWidth(int) error
+	SetHeight(int) error
 	Bounds() (x, y, width, height int)
 	SetBounds(x, y, width, height int) error
 	Anchors() Anchors
@@ -41,6 +57,9 @@ type Control interface {
 type Container interface {
 	Component
 	ClientSize() (width, height int)
+	Padding() (left, top, right, bottom int)
+	SetPadding(left, top, right, bottom int) error
+	ContentRect() (x, y, width, height int)
 	SetOnResize(func())
 	ControlCount() int
 	Control(index int) Control
@@ -84,6 +103,8 @@ type component struct {
 	owner        Component
 	parent       Container
 	owned        map[*component]struct{}
+	layoutOrder  []*component
+	clip         *backend.Bounds
 	children     []*component // direct visual children, rear to front
 	public       Control      // original concrete instance for visual children
 	text         string
@@ -255,15 +276,19 @@ func (c *visual) SetParent(parent Container) error {
 		}
 		return errors.New("ui: form runtime is unavailable")
 	}
+	plan := planTransfer(&c.component, parent)
 	c.unlink()
 	c.parent = parent
-	c.rebase()
 	if parent == nil {
+		c.clip = nil
 		c.cancelTextNotification()
 	} else {
 		p := parent.componentIdentity()
 		p.children = append(p.children, &c.component)
+		p.layoutOrder = append(p.layoutOrder, &c.component)
 	}
+	publishGeometry(plan, nil)
+	c.rebase()
 	return nil
 }
 
@@ -276,6 +301,32 @@ func (c *component) Destroy() {
 	if c.Destroyed() {
 		return
 	}
+	affected := map[*component]bool{}
+	c.destroyInto(affected)
+	var live []geometryStep
+	var r *application
+	for _, s := range planContainers(affected, nil) {
+		if app, ok := s.c.runtime.(*application); ok && app.peers[s.c] != 0 {
+			r = app
+			live = append(live, s)
+		} else {
+			s.c.bounds, s.c.clip = s.next, s.clip
+		}
+	}
+	if r != nil && r.eventsRunning() {
+		if err := r.applyLayout(live, nil); err != nil && !r.failed {
+			r.failLayout(errors.Join(errors.New("ui: reflow after destruction"), err))
+		}
+	}
+}
+
+func (c *component) destroyInto(affected map[*component]bool) {
+	if c.Destroyed() {
+		return
+	}
+	if c.parent != nil && c.align != AlignNone && !c.hidden {
+		affected[c.parent.componentIdentity()] = true
+	}
 	c.destroyed.Store(true)
 	c.cancelTextNotification()
 	if r, ok := c.runtime.(interface{ componentDestroyed(*component) }); ok {
@@ -287,10 +338,10 @@ func (c *component) Destroy() {
 	c.unlink()
 	c.owner, c.parent = nil, nil
 	for child := range c.owned {
-		child.Destroy()
+		child.destroyInto(affected)
 	}
 	for len(c.children) > 0 {
-		c.children[len(c.children)-1].Destroy()
+		c.children[len(c.children)-1].destroyInto(affected)
 	}
 }
 

@@ -3,8 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"slices"
-	"sort"
 
 	"github.com/NetMoose/Golphi/internal/backend"
 	"github.com/NetMoose/Golphi/internal/layout"
@@ -21,9 +19,12 @@ const (
 )
 
 type placement struct {
-	anchors                   Anchors
-	baseBounds                backend.Bounds
-	parentWidth, parentHeight int
+	anchors          Anchors
+	baseBounds       backend.Bounds
+	baseContent      backend.Bounds
+	align            Align
+	request          backend.Bounds
+	padding, margins layout.Insets
 }
 
 func (c *component) checkGeometry() {
@@ -44,7 +45,7 @@ func (f *Form) SetClientSize(width, height int) {
 	if width <= 0 || height <= 0 || width < f.minimum.Width || height < f.minimum.Height {
 		panic("ui: invalid client size")
 	}
-	f.bounds = backend.Bounds{Width: width, Height: height}
+	publishGeometry(planGeometry(&f.component, backend.Bounds{Width: width, Height: height}), nil)
 }
 
 // ClientSize returns the current logical size excluding window decorations.
@@ -81,96 +82,234 @@ func (c *visual) Anchors() Anchors {
 	return c.anchors
 }
 
-// SetBounds sets the local rectangle and rebases anchors at the current parent size.
-// The native theme may impose a larger physical size.
+// SetBounds replaces the complete manual rectangle in client coordinates.
 func (c *visual) SetBounds(x, y, width, height int) error {
 	c.checkGeometry()
 	if x < 0 || y < 0 || width <= 0 || height <= 0 {
 		panic("ui: bounds require nonnegative coordinates and positive size")
 	}
+	if err := c.checkLayoutState(); err != nil {
+		return err
+	}
+	if c.align != AlignNone {
+		return ErrLayoutManaged
+	}
 	return c.place(backend.Bounds{X: x, Y: y, Width: width, Height: height}, c.anchors)
 }
 
-// SetAnchors rebases the current rectangle without moving the control.
+type geometryField uint8
+
+const (
+	fieldLeft geometryField = iota
+	fieldTop
+	fieldWidth
+	fieldHeight
+)
+
+func (c *visual) SetLeft(x int) error { return c.setField(fieldLeft, x) }
+
+func (c *visual) SetTop(y int) error { return c.setField(fieldTop, y) }
+
+func (c *visual) SetWidth(width int) error { return c.setField(fieldWidth, width) }
+
+func (c *visual) SetHeight(height int) error { return c.setField(fieldHeight, height) }
+
+func (c *visual) setField(field geometryField, v int) error {
+	c.checkGeometry()
+	if v < 0 || v == 0 && (field == fieldWidth || field == fieldHeight) {
+		panic("ui: bounds require nonnegative coordinates and positive size")
+	}
+	if err := c.checkLayoutState(); err != nil {
+		return err
+	}
+	b := c.bounds
+	if c.align != AlignNone {
+		next := c.placement
+		switch {
+		case field == fieldWidth && (c.align == AlignLeft || c.align == AlignRight):
+			next.request.Width = v
+		case field == fieldHeight && (c.align == AlignTop || c.align == AlignBottom):
+			next.request.Height = v
+		default:
+			return ErrLayoutManaged
+		}
+		if c.parent == nil && !c.hidden {
+			if field == fieldWidth {
+				b.Width = v
+			} else {
+				b.Height = v
+			}
+			if err := c.place(b, c.anchors); err != nil {
+				return err
+			}
+			c.request = next.request
+			return nil
+		}
+		return c.updatePlacement(next)
+	}
+	switch field {
+	case fieldLeft:
+		b.X = v
+	case fieldTop:
+		b.Y = v
+	case fieldWidth:
+		b.Width = v
+	case fieldHeight:
+		b.Height = v
+	}
+	return c.place(b, c.anchors)
+}
+
+// SetAnchors stores dormant flags when Align manages the rectangle.
 func (c *visual) SetAnchors(a Anchors) error {
 	c.checkGeometry()
 	if a & ^(AnchorLeft|AnchorTop|AnchorRight|AnchorBottom) != 0 {
 		panic("ui: unknown anchor")
 	}
+	if err := c.checkLayoutState(); err != nil {
+		return err
+	}
+	if c.align != AlignNone {
+		c.anchors = a
+		return nil
+	}
 	return c.place(c.bounds, a)
 }
 
-func (c *component) rebase() {
-	c.baseBounds = c.bounds
-	if c.parent != nil {
-		p := c.parent.componentIdentity().bounds
-		c.parentWidth, c.parentHeight = p.Width, p.Height
-	}
-}
+func (c *component) rebase() { c.baseBounds, c.baseContent = c.bounds, c.parentContent() }
 
 func (c *visual) place(bounds backend.Bounds, a Anchors) error {
-	if c.ownerRoot().closing {
-		return errClosing
-	}
-	r, _ := c.runtime.(*application)
-	if r != nil && !r.eventsRunning() {
-		return errors.New("ui: geometry transaction unavailable")
-	}
-	if c.attached() && c.ownerRoot().started {
-		if r == nil || r.peers[&c.component] == 0 {
-			return errors.New("ui: form runtime is unavailable")
-		}
-		if err := r.applyGeometry(&c.component, bounds); err != nil {
-			return err
-		}
-	} else {
-		// Before first attachment use the final prepared tree, irrespective of
-		// setter order. Already materialized descendants retain their bases.
-		for _, step := range planGeometry(&c.component, bounds) {
-			step.c.bounds = step.next
-		}
+	if err := c.commitGeometry(planGeometry(&c.component, bounds)); err != nil {
+		return err
 	}
 	c.anchors = a
 	c.rebase()
 	return nil
 }
 
-// Layout uses creation order without reordering the visual stack.
-func childrenByCreation(c *component) []*component {
-	children := slices.Clone(c.children)
-	sort.Slice(children, func(i, j int) bool { return children[i].order < children[j].order })
-	return children
+// Only the pure planning pass sees the proposed settings. Backend calls
+// observe the previous state until every affected peer has accepted its part.
+func (c *component) updatePlacement(next placement) error {
+	root := c
+	if c.parent != nil && next.padding == c.padding {
+		root = c.parent.componentIdentity()
+	}
+	old := c.placement
+	c.placement = next
+	plan := planGeometry(root, root.bounds)
+	c.placement = old
+	if err := root.commitGeometry(plan); err != nil {
+		return err
+	}
+	c.placement = next
+	return nil
+}
+
+func (c *component) commitGeometry(steps []geometryStep) error {
+	if c.attached() && c.ownerRoot().started {
+		r, _ := c.runtime.(*application)
+		if r == nil || r.peers[c] == 0 {
+			return errors.New("ui: form runtime is unavailable")
+		}
+		return r.applyLayout(steps, nil)
+	}
+	publishGeometry(steps, nil)
+	return nil
 }
 
 type geometryStep struct {
-	c         *component
-	old, next backend.Bounds
+	c             *component
+	old, next     backend.Bounds
+	oldClip, clip *backend.Bounds
 }
 
-func (c *component) resolveBounds(parent backend.Bounds) backend.Bounds {
-	return layout.Resolve(c.baseBounds, c.parentWidth, c.parentHeight, parent.Width, parent.Height, layout.Anchors(c.anchors))
+func intersect(a, b backend.Bounds) backend.Bounds {
+	x, y := max(a.X, b.X), max(a.Y, b.Y)
+	return backend.Bounds{X: x, Y: y, Width: max(0, min(a.X+a.Width, b.X+b.Width)-x), Height: max(0, min(a.Y+a.Height, b.Y+b.Height)-y)}
+}
+
+// Translate the parent's visible area to child coordinates. Manual children
+// keep their native theme sizing; their parent's host clips them.
+func childArea(b backend.Bounds, clip *backend.Bounds) backend.Bounds {
+	if clip == nil {
+		return backend.Bounds{Width: b.Width, Height: b.Height}
+	}
+	a := *clip
+	a.X -= b.X
+	a.Y -= b.Y
+	return a
 }
 
 func planGeometry(root *component, bounds backend.Bounds) []geometryStep {
 	var steps []geometryStep
-	var visit func(*component, backend.Bounds)
-	visit = func(c *component, b backend.Bounds) {
-		if c.bounds == b {
-			return
-		}
-		steps = append(steps, geometryStep{c, c.bounds, b})
-		if c.bounds.Width == b.Width && c.bounds.Height == b.Height {
-			return
-		}
-		for _, child := range childrenByCreation(c) {
-			if !child.laidOut || child.hidden {
+	area := bounds
+	if root.parent != nil {
+		area = root.parent.componentIdentity().visibleArea()
+	}
+	clip := root.clip
+	if root.align == AlignNone {
+		clip = nil
+	}
+	planNode(&steps, root, bounds, clip, area, nil)
+	return steps
+}
+
+func (c *component) visibleArea() backend.Bounds {
+	if c.clip != nil || c.parent == nil {
+		return childArea(c.bounds, c.clip)
+	}
+	area := intersect(c.bounds, c.parent.componentIdentity().visibleArea())
+	return childArea(c.bounds, &area)
+}
+
+// The moving root retains manual coordinates and rebases only at commit.
+func planNode(steps *[]geometryStep, c *component, b backend.Bounds, clip *backend.Bounds, parentArea backend.Bounds, moving *component) {
+	if c.bounds != b || !sameClip(c.clip, clip) {
+		*steps = append(*steps, geometryStep{c, c.bounds, b, c.clip, clip})
+	}
+	if len(c.layoutOrder) == 0 {
+		return
+	}
+	visible := intersect(b, parentArea)
+	if clip != nil {
+		visible = *clip
+	}
+	area := childArea(b, &visible)
+	content := layout.Content(b.Width, b.Height, c.padding)
+	rest := content
+	for _, clients := range []bool{false, true} {
+		for _, child := range c.layoutOrder {
+			if child.hidden || (child.align == AlignClient) != clients {
 				continue
 			}
-			visit(child, child.resolveBounds(b))
+			next := child.bounds
+			var limit *backend.Bounds
+			if child.align != AlignNone {
+				var strip backend.Bounds
+				next, strip, rest = layout.Strip(rest, layout.Align(child.align), child.request.Width, child.request.Height, child.margins)
+				clipped := intersect(strip, area)
+				limit = &clipped
+			} else if child.laidOut && child != moving {
+				next = layout.ResolveContent(child.baseBounds, child.baseContent, content, layout.Anchors(child.anchors))
+			}
+			planNode(steps, child, next, limit, area, moving)
 		}
 	}
-	visit(root, bounds)
-	return steps
+}
+
+func sameClip(a, b *backend.Bounds) bool { return a == b || a != nil && b != nil && *a == *b }
+
+func publishGeometry(steps []geometryStep, r *application) {
+	for _, s := range steps {
+		s.c.bounds, s.c.clip = s.next, s.clip
+	}
+	if r != nil {
+		for _, s := range steps {
+			if (s.c.kind == backend.Panel || s.c.form != nil) && r.peers[s.c] != 0 && !sameSize(s.old, s.next) {
+				r.notifyResize(s.c, s.old, false)
+			}
+		}
+	}
 }
 
 func (r *application) resizeClient(c *component, width, height int) {
@@ -201,6 +340,14 @@ func (r *application) applyGeometry(root *component, bounds backend.Bounds) erro
 // The final native operation runs after all bounds writes and before any
 // logical publication. Undo it first on failure, then restore bounds in reverse.
 func (r *application) applyLayout(steps []geometryStep, finish func() (func() error, error)) error {
+	if err := r.writeLayout(steps, finish); err != nil {
+		return err
+	}
+	publishGeometry(steps, r)
+	return nil
+}
+
+func (r *application) writeLayout(steps []geometryStep, finish func() (func() error, error)) error {
 	driver, ok := r.driver.(backend.Geometry)
 	if !ok && (finish == nil || len(steps) > 0) {
 		return errors.New("ui: backend does not support live geometry")
@@ -212,12 +359,22 @@ func (r *application) applyLayout(steps []geometryStep, finish func() (func() er
 	}
 	r.treeChanging = true
 	defer func() { r.treeChanging = false }()
+	var restores []func() error
+	write := func(s geometryStep, b backend.Bounds, clip *backend.Bounds) error {
+		if s.oldClip != nil || s.clip != nil {
+			return r.driver.(backend.Allocation).SetAllocation(r.peers[s.c], b, clip)
+		}
+		return driver.SetBounds(r.peers[s.c], b)
+	}
 	rollback := func(applied []geometryStep, cause, restore error) error {
 		for i := len(applied) - 1; i >= 0; i-- {
 			s := applied[i]
 			if s.c.form == nil {
-				restore = errors.Join(restore, driver.SetBounds(r.peers[s.c], s.old))
+				restore = errors.Join(restore, write(s, s.old, s.oldClip))
 			}
+		}
+		for i := len(restores) - 1; i >= 0; i-- {
+			restore = errors.Join(restore, restores[i]())
 		}
 		if restore != nil {
 			cause = errors.Join(cause, fmt.Errorf("ui: layout rollback: %w", restore))
@@ -229,7 +386,21 @@ func (r *application) applyLayout(steps []geometryStep, finish func() (func() er
 		if s.c.form != nil {
 			continue
 		}
-		err := driver.SetBounds(r.peers[s.c], s.next)
+		if s.clip != nil || s.oldClip != nil {
+			if _, ok := r.driver.(backend.Allocation); !ok {
+				return rollback(steps[:i], errAllocationUnsupported, nil)
+			}
+			if d, ok := r.driver.(backend.AllocationFocus); ok && s.clip != nil && (s.clip.Width == 0 || s.clip.Height == 0) {
+				undo, err := d.CaptureAllocationFocus(r.peers[s.c])
+				if err != nil {
+					return rollback(steps[:i], err, nil)
+				}
+				if undo != nil {
+					restores = append(restores, undo)
+				}
+			}
+		}
+		err := write(s, s.next, s.clip)
 		if r.failed {
 			return errors.Join(err, errors.New("ui: geometry transaction aborted"))
 		}
@@ -241,7 +412,10 @@ func (r *application) applyLayout(steps []geometryStep, finish func() (func() er
 	if finish != nil {
 		undo, err := finish()
 		if r.failed {
-			return errors.Join(err, errors.New("ui: visibility transaction aborted"))
+			if err != nil {
+				return err
+			}
+			return errors.New("ui: layout transaction aborted")
 		}
 		if err != nil {
 			var restore error
@@ -251,16 +425,10 @@ func (r *application) applyLayout(steps []geometryStep, finish func() (func() er
 			return rollback(steps, err, restore)
 		}
 	}
-	for _, s := range steps {
-		s.c.bounds = s.next
-	}
-	for _, s := range steps {
-		if (s.c.kind == backend.Panel || s.c.form != nil) && (s.old.Width != s.next.Width || s.old.Height != s.next.Height) {
-			r.notifyResize(s.c, s.old, false)
-		}
-	}
 	return nil
 }
+
+var errAllocationUnsupported = errors.New("ui: backend does not support aligned layout")
 
 func (c *component) guardGeometryPreparation() {
 	for p := c.parent; p != nil; p = p.componentIdentity().parent {

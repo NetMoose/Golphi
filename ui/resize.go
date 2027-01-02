@@ -41,6 +41,9 @@ func (r *application) notifyResize(c *component, old backend.Bounds, initial boo
 		return
 	}
 	if n := c.pendingResize; n != nil {
+		// An attachment can resize a panel before its initial notice is
+		// queued. This first delivery cannot be cancelled by a round trip.
+		n.initial = n.initial || initial
 		if !n.initial && sameSize(n.before, c.bounds) {
 			r.cancelResize(c)
 		}
@@ -83,7 +86,7 @@ func (d *eventDispatcher) orderResize(remaining int) {
 }
 
 // Compare paths in the current visual tree. Ancestors come first, then
-// siblings in creation order, matching the layout walk.
+// siblings in creation order, independently of layout and Z-order.
 func precedes(a, b *component) bool {
 	depth := func(c *component) int {
 		n := 0

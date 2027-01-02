@@ -92,6 +92,7 @@ type treeTransaction struct {
 	recreate                     bool
 	replacements                 map[backend.Peer]backend.Peer
 	oldParent                    backend.Peer
+	previous                     []backend.TreeNode
 	root                         backend.Peer
 	form, focus, oldNext         uintptr
 	moved, committed, rolledBack bool
@@ -114,7 +115,7 @@ func (d *driver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, err
 		}
 		tx.root = c.Nodes[0].Peer
 		tx.oldParent = p.parent
-		tx.oldNext = d.api.nextSibling(p.handle)
+		tx.oldNext = d.api.nextSibling(p.host)
 		f = d.form(p)
 	} else if c.ToAttached {
 		p, err := d.lookup(c.Target)
@@ -131,7 +132,12 @@ func (d *driver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, err
 		return tx, errors.New("GTK cannot preserve focus under a hidden parent")
 	}
 	for _, n := range c.Nodes {
-		if err := validDimensions(n.Bounds); err != nil {
+		// A focused subtree cannot be moved where GTK cannot deliver input.
+		// Reject it before mutation, including when Edit would be recreated.
+		if c.FromAttached && c.ToAttached && n.Clip != nil && (n.Clip.Width == 0 || n.Clip.Height == 0) && d.descendant(tx.focus, d.peers[n.Peer].handle) {
+			return tx, errors.New("GTK cannot preserve focus in an empty allocation")
+		}
+		if err := validAllocation(n.Bounds, n.Clip); err != nil {
 			return tx, err
 		}
 		if err := validText(n.Text); err != nil {
@@ -211,7 +217,7 @@ func (tx *treeTransaction) move(parent backend.Peer) error {
 		return err
 	}
 	if old := d.peers[p.parent]; old != nil {
-		d.api.remove(old.fixed, p.handle)
+		d.api.remove(old.fixed, p.host)
 	}
 	p.parent = parent
 	if parent != 0 {
@@ -219,7 +225,8 @@ func (tx *treeTransaction) move(parent backend.Peer) error {
 		if err != nil {
 			return err
 		}
-		d.api.put(q.fixed, p.handle, float64(p.bounds.X), float64(p.bounds.Y))
+		r := p.outerBounds()
+		d.api.put(q.fixed, p.host, float64(r.X), float64(r.Y))
 	}
 	return nil
 }
@@ -249,13 +256,23 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 				text = saved.Text
 				input = &saved
 			}
-			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: text, Bounds: n.Bounds, Hidden: n.Hidden, Input: input, Control: n.Control})
+			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: text, Bounds: n.Bounds, Clip: n.Clip, Hidden: n.Hidden, Input: input, Control: n.Control})
 			if err != nil {
 				return r, err
 			}
 			tx.created = append(tx.created, id)
 			if tx.recreate {
 				tx.replacements[n.Peer] = id
+			}
+		}
+		if tx.moved && c.ToAttached {
+			p, err := d.lookup(id)
+			if err != nil {
+				return r, err
+			}
+			tx.previous = append(tx.previous, backend.TreeNode{Peer: id, Bounds: p.bounds, Clip: p.clip})
+			if err := d.SetAllocation(id, n.Bounds, n.Clip); err != nil {
+				return r, err
 			}
 		}
 		ids[n.ID] = id
@@ -313,8 +330,8 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 	}
 	if tx.recreate {
 		old := d.peers[tx.root]
-		d.api.visible(old.handle, 0)
-		d.api.remove(d.peers[old.parent].fixed, old.handle)
+		d.api.visible(old.host, 0)
+		d.api.remove(d.peers[old.parent].fixed, old.host)
 		old.parent = 0
 	}
 	// No fallible operation follows epoch replacement. Rollback therefore never
@@ -363,8 +380,13 @@ func (d *driver) treeReady(p *peer, hidden bool) bool {
 	if p == nil || (d.api.getVisible(p.handle) == 0) != hidden {
 		return false
 	}
-	return hidden || !d.controlsVisible(d.peers[p.parent]) ||
-		(d.api.width(p.handle) > 0 && d.api.height(p.handle) > 0)
+	for q := p; q != nil && q.kind != backend.Form; q = d.peers[q.parent] {
+		if d.api.getVisible(q.host) == 0 {
+			return true
+		}
+	}
+	return d.api.width(p.host) > 0 && d.api.height(p.host) > 0 &&
+		d.api.width(p.handle) > 0 && d.api.height(p.handle) > 0
 }
 
 func (tx *treeTransaction) Rollback() error {
@@ -378,10 +400,13 @@ func (tx *treeTransaction) Rollback() error {
 	var err error
 	if tx.moved {
 		err = tx.move(tx.oldParent)
+		for _, old := range tx.previous {
+			err = errors.Join(err, d.SetAllocation(old.Peer, old.Bounds, old.Clip))
+		}
 		// GtkFixed appends on put. Restore the original position before
 		// allocation, while the transaction still fences callbacks.
 		if err == nil && tx.oldNext != 0 {
-			root := d.peers[tx.root].handle
+			root := d.peers[tx.root].host
 			d.api.insertBefore(root, d.peers[tx.oldParent].fixed, tx.oldNext)
 			if d.api.nextSibling(root) != tx.oldNext {
 				err = errors.New("GTK sibling order restoration failed")
@@ -411,9 +436,9 @@ func (tx *treeTransaction) Rollback() error {
 	// only for later callback-safe physical release.
 	if len(tx.created) > 0 {
 		p := d.peers[tx.created[0]]
-		d.api.visible(p.handle, 0)
+		d.api.visible(p.host, 0)
 		if parent := d.peers[p.parent]; parent != nil {
-			d.api.remove(parent.fixed, p.handle)
+			d.api.remove(parent.fixed, p.host)
 		}
 		p.parent = 0
 	}

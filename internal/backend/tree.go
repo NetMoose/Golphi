@@ -30,6 +30,7 @@ type TreeNode struct {
 	Kind       Kind
 	Text       string
 	Bounds     Bounds
+	Clip       *Bounds // Optional allocation clip in parent coordinates.
 	Input      *InputState
 	Control    ControlState
 }

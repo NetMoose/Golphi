@@ -5,6 +5,8 @@ import "slices"
 func (c *component) unlink() {
 	if c.parent != nil {
 		p := c.parent.componentIdentity()
+		j := slices.Index(p.layoutOrder, c)
+		p.layoutOrder = slices.Delete(p.layoutOrder, j, j+1)
 		i := slices.Index(p.children, c)
 		p.children = slices.Delete(p.children, i, i+1)
 	}

@@ -255,7 +255,7 @@ func TestNativeTree(t *testing.T) {
 		t.Fatal(failedAttach)
 	}
 	for id, p := range d.peers {
-		if id > last && d.api.widgetParent(p.handle) != 0 {
+		if id > last && d.api.widgetParent(p.host) != 0 {
 			t.Fatal("failed visible attempt remains parented")
 		}
 	}

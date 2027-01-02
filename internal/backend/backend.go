@@ -42,6 +42,7 @@ type Config struct {
 	Parent  Peer
 	Text    string
 	Bounds  Bounds
+	Clip    *Bounds // Optional allocation clip in parent coordinates.
 	Control ControlState
 }
 
@@ -159,4 +160,16 @@ type SiblingOrder interface {
 // must restore the previous visibility and focus before returning control.
 type ControlVisibility interface {
 	SetControlVisible(id Peer, visible bool) (rollback func() error, err error)
+}
+
+// Allocation changes logical bounds and the optional visible region together.
+// A non-nil empty clip suppresses painting and input without changing Hidden.
+type Allocation interface {
+	SetAllocation(Peer, Bounds, *Bounds) error
+}
+
+// AllocationFocus captures input focus before an allocation becomes empty.
+// The returned function runs only after a failed layout has been restored.
+type AllocationFocus interface {
+	CaptureAllocationFocus(Peer) (func() error, error)
 }
