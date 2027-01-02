@@ -127,6 +127,9 @@ func (d *driver) PrepareTree(c backend.TreeChange) (backend.TreeTransaction, err
 		tx.form = f.handle
 		tx.focus = d.api.windowFocus(f.handle)
 	}
+	if c.FromAttached && c.ToAttached && d.descendant(tx.focus, d.peers[tx.root].handle) && !d.controlsVisible(d.peers[c.Target]) {
+		return tx, errors.New("GTK cannot preserve focus under a hidden parent")
+	}
 	for _, n := range c.Nodes {
 		if err := validDimensions(n.Bounds); err != nil {
 			return tx, err
@@ -246,7 +249,7 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 				text = saved.Text
 				input = &saved
 			}
-			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: text, Bounds: n.Bounds, Input: input, Control: n.Control})
+			id, err = d.Create(backend.Config{Kind: n.Kind, Parent: parent, Text: text, Bounds: n.Bounds, Hidden: n.Hidden, Input: input, Control: n.Control})
 			if err != nil {
 				return r, err
 			}
@@ -269,10 +272,13 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 		}
 		r.Bindings = append(r.Bindings, binding)
 	}
-	// Make the complete subtree visible under the delivery fence, then ask
-	// its root client overlay to synchronously allocate descendants.
+	// Publish local flags independently. GTK defers allocation for a hidden
+	// control and all of its descendants until the ancestor is shown.
 	if c.ToAttached {
 		for _, n := range c.Nodes {
+			if n.Hidden {
+				continue
+			}
 			if err := d.Show(ids[n.ID]); err != nil {
 				return r, err
 			}
@@ -280,7 +286,7 @@ func (tx *treeTransaction) Commit() (backend.TreeResult, error) {
 		tx.layout()
 		for _, n := range c.Nodes {
 			p := d.peers[ids[n.ID]]
-			if d.api.width(p.handle) <= 0 || d.api.height(p.handle) <= 0 {
+			if !d.treeReady(p, n.Hidden) {
 				return r, errors.New("GTK subtree allocation not ready")
 			}
 		}
@@ -353,7 +359,21 @@ func (tx *treeTransaction) layout() {
 		}
 	}
 }
+func (d *driver) treeReady(p *peer, hidden bool) bool {
+	if p == nil || (d.api.getVisible(p.handle) == 0) != hidden {
+		return false
+	}
+	return hidden || !d.controlsVisible(d.peers[p.parent]) ||
+		(d.api.width(p.handle) > 0 && d.api.height(p.handle) > 0)
+}
+
 func (tx *treeTransaction) Rollback() error {
+	// Preparation only reads native state. In particular a rejected focused
+	// move must not reassign the selection or focus on the original peer.
+	if !tx.moved && len(tx.created) == 0 {
+		tx.rolledBack = true
+		return nil
+	}
 	d := tx.d
 	var err error
 	if tx.moved {
@@ -373,7 +393,7 @@ func (tx *treeTransaction) Rollback() error {
 		if tx.change.FromAttached {
 			for _, n := range tx.change.Nodes {
 				p := d.peers[n.Peer]
-				if p == nil || d.api.width(p.handle) <= 0 || d.api.height(p.handle) <= 0 {
+				if !d.treeReady(p, n.Hidden) {
 					err = errors.New("GTK rollback allocation not ready")
 					break
 				}

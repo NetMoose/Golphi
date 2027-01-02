@@ -181,8 +181,15 @@ func TestNativeExtendedControls(t *testing.T) {
 	if len(events) != 3 {
 		t.Fatal("Memo callback ran before the native action completed", events)
 	}
+	// The edit was already accepted. Hiding before delivery must not lose it.
+	if _, err := d.SetControlVisible(nodes[4].Peer, false); err != nil {
+		t.Fatal(err)
+	}
 	d.deliverMemoChanges()
-	if len(events) != 4 ||
+	if _, err := d.SetControlVisible(nodes[4].Peer, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 4 || !events[3].DeferredChange ||
 		events[0].Kind != backend.CheckedChange || events[0].Checked ||
 		events[1].Kind != backend.SelectionChange || events[1].SelectedIndex != 0 ||
 		events[2].Kind != backend.SelectionChange || events[2].SelectedIndex != 0 ||

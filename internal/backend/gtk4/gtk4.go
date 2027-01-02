@@ -20,7 +20,7 @@ type api struct {
 	overlayNew                                func() uintptr
 	overlayAdd                                func(uintptr, uintptr)
 	overlayClip                               func(uintptr, uintptr, int32)
-	mapped                                    func(uintptr) int32
+	mapped, getVisible                        func(uintptr) int32
 	allocate                                  func(uintptr, int32, int32, int32, uintptr)
 	computeBounds                             func(uintptr, uintptr, *[4]float32) int32
 	translate                                 func(uintptr, *[2]float32) uintptr
@@ -152,7 +152,7 @@ func routeCallback(token uintptr, kind backend.EventKind, native bool) {
 			// A TextBuffer emission occurs before GTK finishes the edit. Do
 			// not let Go handlers mutate the buffer until GTK has unwound.
 			if native {
-				if !p.memoWriting && !p.memoQueued {
+				if !p.memoWriting && !p.memoQueued && d.controlsVisible(p) {
 					p.memoQueued = true
 					d.memoQueue = append(d.memoQueue, token)
 				}
@@ -165,7 +165,7 @@ func routeCallback(token uintptr, kind backend.EventKind, native bool) {
 		}
 		d.callbackDepth++
 		defer func() { d.callbackDepth-- }()
-		event := backend.Event{Kind: kind, Peer: e.id, Generation: p.generation}
+		event := backend.Event{Kind: kind, Peer: e.id, Generation: p.generation, DeferredChange: !native && kind == backend.Change}
 		switch kind {
 		case backend.Change:
 			if p.kind == backend.Memo {
@@ -234,6 +234,7 @@ func (d *driver) Init(c backend.Callbacks) (err error) {
 		{&a.refSink, "g_object_ref_sink"}, {&a.unref, "g_object_unref"}, {&a.windowDestroy, "gtk_window_destroy"}, {&a.windowChild, "gtk_window_set_child"}, {&a.windowSize, "gtk_window_set_default_size"}, {&a.resizable, "gtk_window_set_resizable"}, {&a.size, "gtk_widget_set_size_request"}, {&a.put, "gtk_fixed_put"}, {&a.remove, "gtk_fixed_remove"},
 		{&a.nextSibling, "gtk_widget_get_next_sibling"}, {&a.insertBefore, "gtk_widget_insert_before"},
 		{&a.title, "gtk_window_set_title"}, {&a.editText, "gtk_editable_set_text"}, {&a.buttonText, "gtk_button_set_label"}, {&a.labelText, "gtk_label_set_text"}, {&a.getTitle, "gtk_window_get_title"}, {&a.getEdit, "gtk_editable_get_text"}, {&a.getButton, "gtk_button_get_label"}, {&a.getLabel, "gtk_label_get_text"},
+		{&a.getVisible, "gtk_widget_get_visible"},
 		{&a.present, "gtk_window_present"}, {&a.visible, "gtk_widget_set_visible"}, {&a.sensitive, "gtk_widget_set_sensitive"}, {&a.connect, "g_signal_connect_data"}, {&a.disconnect, "g_signal_handler_disconnect"}, {&a.contextDefault, "g_main_context_default"}, {&a.contextRef, "g_main_context_ref"}, {&a.contextUnref, "g_main_context_unref"}, {&a.wake, "g_main_context_wakeup"}, {&a.iteration, "g_main_context_iteration"},
 	} {
 		purego.RegisterLibFunc(s.p, lib, s.n)
@@ -321,7 +322,7 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 		return 0, errors.New("GTK widget creation failed")
 	}
 	a.refSink(p.handle)
-	if d.fenced {
+	if d.fenced || c.Hidden {
 		a.visible(p.handle, 0)
 	}
 	d.next++
