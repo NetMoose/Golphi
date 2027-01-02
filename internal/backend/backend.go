@@ -142,3 +142,10 @@ type Geometry interface {
 type ListBoxUpdater interface {
 	UpdateListBox(Peer, ControlState) error
 }
+
+// SiblingOrder optionally moves one existing child just before its next
+// sibling in back-to-front order. Zero means frontmost. An error may follow
+// a partial move, so the caller can repeat the operation with the old neighbor.
+type SiblingOrder interface {
+	SetSiblingOrder(id, before Peer) error
+}
