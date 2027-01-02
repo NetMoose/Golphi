@@ -17,5 +17,11 @@
 
 ## 3. Проверка интеграции
 
-- [ ] 3.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., go vet и кросс-сборку Windows/amd64 по docs/ru/development/workflow.md. Проверить нативные сценарии переноса на затронутых backend и разделить результаты по окружениям.
+- [x] 3.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., go vet и кросс-сборку Windows/amd64 по docs/ru/development/workflow.md. Проверить нативные сценарии переноса на затронутых backend и разделить результаты по окружениям.
 - [x] 3.2 Провести review diff, подтвердить отсутствие изменений формата и заглушек следующего этапа, выполнить openspec validate introduce-control-and-container-api --strict и git diff --check.
+
+### Результаты проверки 3.1
+
+- Общие проверки на `ab3e25a` прошли с `CGO_ENABLED=0`. Выполнены `go test -count=1 ./...`, `go vet ./...` и `GOOS=windows GOARCH=amd64 go build ./...`. На подставном backend проверены перенос и откат, каскадное уничтожение и порядок OnResize.
+- Linux Mint 22.3 amd64, GTK 4.14.5, X11 в Xvfb, масштаб 1. Прошли TestNativeTree, TestNativeDynamicTreeIntegration, TestNativeExtendedControlsIntegration и TestNativeControlStack. При старте, повторном присоединении панели и откате переноса пиксель перекрытия и нативная цель соответствовали A. Каждый клик получила только A.
+- Windows 11 amd64, сборка 26200, запуск 2027-01-02 00:28 UTC. По логам оператора прошли TestNativeAbortedTreeCleanupWin32, TestNativeSiblingOrderWin32, TestNativeDynamicTreeWin32, TestNativeRetainedHWNDTransferWin32 и TestNativeDynamicTreeIntegration. Все пять завершились с кодом 0 без пропусков. SHA-256 обоих EXE совпали с проверочным архивом. Проверялся порядок дочерних HWND. Масштаб не записан, проверка пикселей и кликов по перекрытию на Windows не проводилась.
