@@ -26,7 +26,10 @@ func (r *application) setParent(root *component, parent Container) error {
 		change.Target = r.peers[parent.componentIdentity()]
 	}
 	for i, c := range nodes {
-		n := backend.TreeNode{ID: backend.NodeID(c.order), Peer: r.peers[c], Kind: c.kind, Text: c.text, Bounds: c.bounds, Control: c.controlState}
+		if _, ok := r.driver.(backend.ControlVisibility); change.ToAttached && c.hidden && !ok {
+			return errVisibilityUnsupported
+		}
+		n := backend.TreeNode{Hidden: c.hidden, ID: backend.NodeID(c.order), Peer: r.peers[c], Kind: c.kind, Text: c.text, Bounds: c.bounds, Control: c.controlState}
 		if n.Peer == 0 {
 			n.Input = c.copySavedInput()
 		}

@@ -147,6 +147,10 @@ type geometryStep struct {
 	old, next backend.Bounds
 }
 
+func (c *component) resolveBounds(parent backend.Bounds) backend.Bounds {
+	return layout.Resolve(c.baseBounds, c.parentWidth, c.parentHeight, parent.Width, parent.Height, layout.Anchors(c.anchors))
+}
+
 func planGeometry(root *component, bounds backend.Bounds) []geometryStep {
 	var steps []geometryStep
 	var visit func(*component, backend.Bounds)
@@ -159,10 +163,10 @@ func planGeometry(root *component, bounds backend.Bounds) []geometryStep {
 			return
 		}
 		for _, child := range childrenByCreation(c) {
-			if !child.laidOut {
+			if !child.laidOut || child.hidden {
 				continue
 			}
-			visit(child, layout.Resolve(child.baseBounds, child.parentWidth, child.parentHeight, b.Width, b.Height, layout.Anchors(child.anchors)))
+			visit(child, child.resolveBounds(b))
 		}
 	}
 	visit(root, bounds)
@@ -191,11 +195,16 @@ func (r *application) failLayout(err error) {
 }
 
 func (r *application) applyGeometry(root *component, bounds backend.Bounds) error {
+	return r.applyLayout(planGeometry(root, bounds), nil)
+}
+
+// The final native operation runs after all bounds writes and before any
+// logical publication. Undo it first on failure, then restore bounds in reverse.
+func (r *application) applyLayout(steps []geometryStep, finish func() (func() error, error)) error {
 	driver, ok := r.driver.(backend.Geometry)
-	if !ok {
+	if !ok && (finish == nil || len(steps) > 0) {
 		return errors.New("ui: backend does not support live geometry")
 	}
-	steps := planGeometry(root, bounds)
 	for _, s := range steps {
 		if r.peers[s.c] == 0 {
 			return errors.New("ui: geometry peer unavailable")
@@ -203,29 +212,43 @@ func (r *application) applyGeometry(root *component, bounds backend.Bounds) erro
 	}
 	r.treeChanging = true
 	defer func() { r.treeChanging = false }()
+	rollback := func(applied []geometryStep, cause, restore error) error {
+		for i := len(applied) - 1; i >= 0; i-- {
+			s := applied[i]
+			if s.c.form == nil {
+				restore = errors.Join(restore, driver.SetBounds(r.peers[s.c], s.old))
+			}
+		}
+		if restore != nil {
+			cause = errors.Join(cause, fmt.Errorf("ui: layout rollback: %w", restore))
+			r.failLayout(cause)
+		}
+		return cause
+	}
 	for i, s := range steps {
 		if s.c.form != nil {
 			continue
 		}
 		err := driver.SetBounds(r.peers[s.c], s.next)
 		if r.failed {
-			// A native callback already latched a fatal failure. Never publish this plan.
 			return errors.Join(err, errors.New("ui: geometry transaction aborted"))
 		}
 		if err != nil {
 			// The failing operation may already have changed the peer.
-			var rollback error
-			for j := i; j >= 0; j-- {
-				prev := steps[j]
-				if prev.c.form == nil {
-					rollback = errors.Join(rollback, driver.SetBounds(r.peers[prev.c], prev.old))
-				}
+			return rollback(steps[:i+1], err, nil)
+		}
+	}
+	if finish != nil {
+		undo, err := finish()
+		if r.failed {
+			return errors.Join(err, errors.New("ui: visibility transaction aborted"))
+		}
+		if err != nil {
+			var restore error
+			if undo != nil {
+				restore = undo()
 			}
-			if rollback != nil {
-				err = errors.Join(err, fmt.Errorf("ui: geometry rollback: %w", rollback))
-				r.failLayout(err)
-			}
-			return err
+			return rollback(steps, err, restore)
 		}
 	}
 	for _, s := range steps {

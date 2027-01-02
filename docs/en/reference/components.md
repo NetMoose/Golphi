@@ -86,6 +86,27 @@ A move requires a parent. Relative moves reject `nil`, the receiver itself, a de
 
 In an overlap, the frontmost eligible native target receives the click. Native hit testing may include the exact right or bottom edge. At a shared edge, Z-order breaks ties without extending the painted area or delivering the click twice.
 
+### Control visibility
+
+`Visible() bool` reads a control's own flag, initially `true`. Call `SetVisible(bool) error` even before attaching the control or calling `Run`. In this [tested example](../../../ui/visibility_example_test.go), `field` is the first child of a hidden `panel`. Its flag is still `true`. To show the panel while keeping the field hidden, use the following in a function returning `error`.
+
+```go
+if err := field.SetVisible(false); err != nil {
+    return err
+}
+return panel.SetVisible(true)
+```
+
+- `SetVisible(false)` hides the subtree and blocks user input. It preserves child flags, values, handlers, native controls, pending notifications and each child's position in `Controls()` and `ZIndex()`. Toggling visibility alone fires neither `OnClick` nor `OnChange`. Programmatic text changes follow the usual rules.
+- `Form.Hide()` hides the entire window. All control flags survive the next `Show()`. Hiding the window or clipping the entire control leaves `Visible()` unchanged and anchor calculations active.
+- `SetParent(nil)` detaches the subtree and cancels pending text and resize notifications. Reattaching applies the saved flags under the new parent.
+
+Hiding a subtree moves focus out of it without choosing a specific successor. Focus elsewhere stays put. Showing the subtree does not restore focus. A direct move under a hidden panel fails if it cannot preserve focus.
+
+Only a control's own `false` flag defers its response to parent resizing. Its `Bounds()` and anchor baseline stay fixed until you explicitly adjust its geometry or show it. For example, hide a 200-wide panel anchored left and right while its parent grows from 800 to 900 to 1200. Both intermediate reads still give 200. On success the first visible frame shows width 600, followed by one `OnResize`. Returning to 800 before showing, or moving without resizing, produces no new notification. If you explicitly resize a hidden panel, its children with `Visible() == true` still follow their anchors.
+
+GTK4 supports initially hidden controls and live changes. Win32 accepts `SetVisible(false)` before `Run`, but creating native controls with that flag or changing visibility on a live native control returns an error. During execution, call the setter on the UI thread. Repeating the current value succeeds without work on an available control. During `Closing` even a repeated request fails. A recoverable error preserves the previous state, including focus and geometry. Failed recovery starts shutdown.
+
 ## Window size and anchors
 
 Use `Form.SetTitle` for the title. Set the client size without decorations using `SetClientSize(width, height int)` before `Run` or the first successful `Show`. Windows are fixed by default. On GTK4, enable `SetResizable(true)`. The optional `SetMinClientSize(width, height int)` takes two positive values within the initial size. Otherwise the system minimum applies. A theme may enlarge a control without increasing the window minimum.

@@ -29,6 +29,7 @@ func init() {
 			beforeCalls, beforeOrder, beforeOwned := d.calls, nextComponentOrder, len(f.owned)
 			worker := make(chan any)
 			operations := []func(){
+				func() { attached.Visible() }, func() { attached.SetVisible(false) },
 				func() { attached.ZIndex() }, func() { attached.SetZIndex(0) }, func() { attached.MoveAbove(nil) }, func() { attached.MoveBelow(nil) }, func() { attached.BringToFront() }, func() { attached.SendToBack() },
 				func() { NewEdit(f) }, func() { NewButton(f) }, func() { NewLabel(f) }, func() { NewPanel(f) }, func() { NewForm() },
 				func() { _ = attached.SetParent(dead) }, func() { _ = detached.SetParent(f) },
