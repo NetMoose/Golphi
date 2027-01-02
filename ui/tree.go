@@ -76,6 +76,7 @@ func (r *application) setParent(root *component, parent Container) error {
 	if change.ToAttached {
 		change.Target = r.peers[parent.componentIdentity()]
 	}
+	basis := root.manualRequest()
 	plan := planTransfer(root, parent)
 	planned := make(map[*component]geometryStep, len(plan))
 	for _, step := range plan {
@@ -208,6 +209,7 @@ func (r *application) setParent(root *component, parent Container) error {
 			root.clip = nil
 		}
 		publishGeometry(plan, r)
+		root.baseBounds = basis
 		root.rebase()
 		for _, c := range nodes {
 			if !change.ToAttached {

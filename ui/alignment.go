@@ -59,7 +59,7 @@ func (c *visual) SetAlign(a Align) error {
 	next := c.placement
 	next.align = a
 	if c.align == AlignNone {
-		next.request = c.bounds
+		next.request = c.manualRequest()
 	}
 	if a == AlignNone {
 		next.baseBounds = c.bounds

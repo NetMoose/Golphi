@@ -158,6 +158,30 @@ Margins apply only to aligned children whose own `Visible()` flag is true. They 
 
 Margins remain in effect when space runs out. With only 180 left, a left panel of width 200 with right margin 10 shows 170 and leaves the client panel zero. The left panel's logical width stays 200. Painting and input are limited to the intersection of the allocation after margins, the control bounds and all ancestor clips. An empty intersection prevents painting and hits while preserving `Visible()` and the subtree.
 
+### Size limits and positioning
+
+Every `ui.Control` has `Constraints() ui.Constraints` and `SetConstraints(ui.Constraints) error`. The four `int` fields are `MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight`. Zero disables that limit. Equal positive limits fix the dimension. The default `ui.Constraints{}` clears all limits. Logical dimensions remain at least 1, exclude margins and leave the window minimum unchanged.
+
+Add these lines to the anchored `body` example above. At a client width of 900 the desired width is 630. The field occupies 500 units starting at X=315. At 640 the desired width is 370, so the field occupies 400 units starting at X=235.
+
+```go
+if err := body.SetConstraints(ui.Constraints{MinWidth: 400, MaxWidth: 500}); err != nil {
+    return err
+}
+if err := body.SetHorizontalAlignment(ui.JustifyCenter); err != nil {
+    return err
+}
+```
+
+`HorizontalAlignment()` and `VerticalAlignment()` return `ui.Justify`. `SetHorizontalAlignment(ui.Justify) error` and `SetVerticalAlignment(ui.Justify) error` set each axis independently. For available size minus logical size D, `ui.JustifyStart` (default) adds 0, `ui.JustifyCenter` adds floor(D/2) and `ui.JustifyEnd` adds D. For example, centering 400 in 249 shifts the origin by −76.
+
+- With `ui.AlignNone`, positioning applies only between two anchored edges on the same axis. Their desired span can become negative. A single anchor keeps its edge distance. Without anchors the client coordinate stays fixed. Margins do not apply.
+- Edge strips reserve their limited thickness plus margins and the full cross axis. Positioning applies horizontally for top and bottom, vertically for left and right. Each `ui.AlignClient` uses both axes in the shared remainder after its own margins. Inactive settings are retained.
+
+Permitted `SetBounds`, `SetWidth` and `SetHeight` calls retain the positive request. For example, a width request of 300 under a maximum of 200 gives 200. Clearing the maximum restores 300. Changes to clipping alone preserve `ClientSize()` and child geometry and do not trigger `OnResize`.
+
+The three setters check for destruction, then the UI thread during execution, then invalid arguments. Each violation panics without changing state. Invalid arguments include negative limits, a nonzero maximum below the corresponding minimum and unknown `ui.Justify` values. Valid calls during `Closing` return an error even for unchanged settings.
+
 ### Validation and recovery
 
 On GTK4, `SetBounds(x, y, width, height int) error` and `SetAnchors(ui.Anchors) error` also work after showing the window, including while hidden. In manual mode, successful changes reset the baseline. Changing flags preserves the rectangle. Read the flags with `Anchors() ui.Anchors`. Win32 supports fixed windows. Configuring resizing or a minimum on Win32 fails at startup or first show. Changing live anchors or bounds returns an error from the setter.
