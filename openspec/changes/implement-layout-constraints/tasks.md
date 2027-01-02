@@ -21,4 +21,4 @@
 
 ## 4. Общая проверка
 
-- [ ] 4.1 Пройти review diff, тесты, vet и кросс-сборку по docs/ru/development/workflow.md, выполнить openspec validate implement-layout-constraints --strict. В verification.md разделить нативные результаты, тесты модели, ограничения и кросс-сборку.
+- [x] 4.1 Пройти review diff, тесты, vet и кросс-сборку по docs/ru/development/workflow.md, выполнить openspec validate implement-layout-constraints --strict. В verification.md разделить нативные результаты, тесты модели, ограничения и кросс-сборку.
