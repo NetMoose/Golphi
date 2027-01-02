@@ -20,5 +20,5 @@
 
 ## 3. Интеграция
 
-- [ ] 3.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./... и CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./... . В отчёте отделить кросс-сборку от нативных автоматических проверок и ручных наблюдений.
-- [ ] 3.2 Проверить diff относительно develop на отсутствие правок JSON, дизайнера и дорожных карт. Выполнить git diff --check develop и openspec validate implement-control-visibility --strict и записать результаты.
+- [x] 3.1 Выполнить CGO_ENABLED=0 go test -count=1 ./..., CGO_ENABLED=0 go vet ./... и CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./... . В отчёте отделить кросс-сборку от нативных автоматических проверок и ручных наблюдений.
+- [x] 3.2 Проверить diff относительно develop на отсутствие правок JSON, дизайнера и дорожных карт. Выполнить git diff --check develop и openspec validate implement-control-visibility --strict и записать результаты.
