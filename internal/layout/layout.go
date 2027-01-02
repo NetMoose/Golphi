@@ -22,19 +22,24 @@ func Resolve(base backend.Bounds, parentWidth, parentHeight, width, height int, 
 // ResolveContent preserves signed distances to the anchored content edges.
 // Positions on unanchored axes stay in client coordinates.
 func ResolveContent(base, oldContent, content backend.Bounds, anchors Anchors) backend.Bounds {
-	base.X, base.Width = axis(base.X, base.Width, content.X-oldContent.X, content.Width-oldContent.Width, anchors&Left != 0, anchors&Right != 0)
-	base.Y, base.Height = axis(base.Y, base.Height, content.Y-oldContent.Y, content.Height-oldContent.Height, anchors&Top != 0, anchors&Bottom != 0)
+	return Constraints{}.ResolveContent(base, oldContent, content, anchors)
+}
+
+func (c Constraints) ResolveContent(base, oldContent, content backend.Bounds, anchors Anchors) backend.Bounds {
+	base.X, base.Width = c.horizontal().anchor(base.X, base.Width, content.X-oldContent.X, content.Width-oldContent.Width, anchors&Left != 0, anchors&Right != 0)
+	base.Y, base.Height = c.vertical().anchor(base.Y, base.Height, content.Y-oldContent.Y, content.Height-oldContent.Height, anchors&Top != 0, anchors&Bottom != 0)
 	return base
 }
 
-func axis(position, size, offset, delta int, near, far bool) (int, int) {
+func (a axisLimits) anchor(position, size, offset, delta int, near, far bool) (int, int) {
+	if near && far {
+		return a.fit(position+offset, size+delta)
+	}
+	limited := a.clamp(size)
 	if near {
 		position += offset
-		if far {
-			size = max(1, size+delta)
-		}
 	} else if far {
-		position += offset + delta
+		position += offset + delta + (size - limited)
 	}
-	return position, size
+	return position, limited
 }

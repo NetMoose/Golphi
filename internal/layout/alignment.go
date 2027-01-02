@@ -32,37 +32,43 @@ func Content(width, height int, padding Insets) backend.Bounds {
 // Edge strips consume their margins even when the requested thickness won't fit.
 // All clients share the same remainder.
 func Strip(remaining backend.Bounds, align Align, width, height int, margins Insets) (bounds, clip, rest backend.Bounds) {
-	clip = Content(remaining.Width, remaining.Height, margins)
-	clip.X += remaining.X
-	clip.Y += remaining.Y
+	return Constraints{}.Strip(remaining, align, width, height, margins)
+}
+
+func (c Constraints) Strip(remaining backend.Bounds, align Align, width, height int, margins Insets) (bounds, clip, rest backend.Bounds) {
+	area := Content(remaining.Width, remaining.Height, margins)
+	area.X += remaining.X
+	area.Y += remaining.Y
 	rest = remaining
-	bounds = clip
 	switch align {
 	case AlignLeft, AlignRight:
-		bounds.Width = width
-		rest.Width = max(0, clip.Width-width)
-		clip.Width -= rest.Width
+		bounds.Y, bounds.Height = c.vertical().fit(area.Y, area.Height)
+		bounds.Width = c.horizontal().clamp(width)
+		rest.Width = max(0, area.Width-bounds.Width)
 		if align == AlignLeft {
+			bounds.X = area.X
 			rest.X += remaining.Width - rest.Width
 		} else {
-			clip.X += rest.Width
-			bounds.X = remaining.X + remaining.Width - margins.Right - width
+			bounds.X = remaining.X + remaining.Width - margins.Right - bounds.Width
 		}
 	case AlignTop, AlignBottom:
-		bounds.Height = height
-		rest.Height = max(0, clip.Height-height)
-		clip.Height -= rest.Height
+		bounds.X, bounds.Width = c.horizontal().fit(area.X, area.Width)
+		bounds.Height = c.vertical().clamp(height)
+		rest.Height = max(0, area.Height-bounds.Height)
 		if align == AlignTop {
+			bounds.Y = area.Y
 			rest.Y += remaining.Height - rest.Height
 		} else {
-			clip.Y += rest.Height
-			bounds.Y = remaining.Y + remaining.Height - margins.Bottom - height
+			bounds.Y = remaining.Y + remaining.Height - margins.Bottom - bounds.Height
 		}
 	case AlignClient:
+		bounds.X, bounds.Width = c.horizontal().fit(area.X, area.Width)
+		bounds.Y, bounds.Height = c.vertical().fit(area.Y, area.Height)
 	default:
 		panic("layout: Strip requires an edge or client alignment")
 	}
-	bounds.Width = max(1, bounds.Width)
-	bounds.Height = max(1, bounds.Height)
+	// On each axis one interval contains the other, even for an empty allocation.
+	clip.X, clip.Y = max(area.X, bounds.X), max(area.Y, bounds.Y)
+	clip.Width, clip.Height = min(area.Width, bounds.Width), min(area.Height, bounds.Height)
 	return
 }
