@@ -118,7 +118,10 @@ func (r *application) prepareForm(f *Form, attempt *[]preparedPeer) error {
 	}
 	var create func(*component, backend.Peer) error
 	create = func(c *component, parent backend.Peer) error {
-		cfg := backend.Config{Kind: c.kind, Parent: parent, Text: c.text, Bounds: c.bounds, Input: c.copySavedInput(), Control: c.controlState}
+		if _, ok := r.driver.(backend.ControlVisibility); c.hidden && !ok {
+			return errVisibilityUnsupported
+		}
+		cfg := backend.Config{Hidden: c.hidden, Kind: c.kind, Parent: parent, Text: c.text, Bounds: c.bounds, Input: c.copySavedInput(), Control: c.controlState}
 		if c.form != nil {
 			cfg.Resizable = f.resizable
 			cfg.MinClientSize = f.minimum
@@ -157,6 +160,9 @@ func (r *application) prepareForm(f *Form, attempt *[]preparedPeer) error {
 		node.text = actual
 	}
 	for _, node := range *attempt {
+		if node.component.hidden {
+			continue
+		}
 		if err := r.driver.Show(node.peer); err != nil || r.failed {
 			return err
 		}
@@ -287,6 +293,9 @@ func (r *application) event(e backend.Event) {
 	}
 	c := r.components[e.Peer]
 	if c == nil || c.Destroyed() || r.bindingGenerations[e.Peer] != e.Generation {
+		return
+	}
+	if c.hiddenInTree() && !(e.Kind == backend.Change && e.DeferredChange) {
 		return
 	}
 	if f := c.ownerRoot(); f.closing || (f.approved && e.Kind != backend.ClientResize) {

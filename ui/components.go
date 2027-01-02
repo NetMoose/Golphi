@@ -27,6 +27,8 @@ type Control interface {
 	SetBounds(x, y, width, height int) error
 	Anchors() Anchors
 	SetAnchors(Anchors) error
+	Visible() bool
+	SetVisible(bool) error
 	ZIndex() int
 	SetZIndex(index int) error
 	BringToFront() error
@@ -76,6 +78,7 @@ var nextComponentOrder uint64
 type component struct {
 	placement
 	laidOut      bool
+	hidden       bool
 	order        uint64
 	kind         backend.Kind
 	owner        Component

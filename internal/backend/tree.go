@@ -24,6 +24,7 @@ type InputState struct {
 // peer, or zero for an unmaterialized node. Input is only meaningful for Edit.
 // Parent is zero on the subtree root and otherwise refers to an earlier NodeID.
 type TreeNode struct {
+	Hidden     bool // local flag preserved during materialization
 	ID, Parent NodeID
 	Peer       Peer
 	Kind       Kind

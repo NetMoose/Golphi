@@ -32,6 +32,7 @@ type ControlState struct {
 }
 
 type Config struct {
+	Hidden        bool // local child visibility, independent of the window
 	Resizable     bool
 	MinClientSize Bounds
 	// Input optionally supplies the logical Edit snapshot for Text. Creation
@@ -58,12 +59,15 @@ const (
 // Event contains Go-owned data. Change.Text is a snapshot copied before returning
 // from the native callback. CloseRequest addresses the form that received it.
 type Event struct {
-	Bounds        Bounds // ClientResize in logical units
-	Kind          EventKind
-	Peer          Peer
-	Text          string
-	Checked       bool
-	SelectedIndex int
+	// DeferredChange identifies text input accepted before a later hide.
+	// Generation, attachment and lifetime checks still apply at delivery.
+	DeferredChange bool
+	Bounds         Bounds // ClientResize in logical units
+	Kind           EventKind
+	Peer           Peer
+	Text           string
+	Checked        bool
+	SelectedIndex  int
 	// Generation is a routing epoch for dynamic peers; zero is the legacy
 	// static path. Native signals retain the epoch captured at their origin.
 	Generation uint64
@@ -148,4 +152,11 @@ type ListBoxUpdater interface {
 // a partial move, so the caller can repeat the operation with the old neighbor.
 type SiblingOrder interface {
 	SetSiblingOrder(id, before Peer) error
+}
+
+// ControlVisibility supports local hiding in Config and TreeNode. Live
+// operations preserve peers. After an error following a mutation, rollback
+// must restore the previous visibility and focus before returning control.
+type ControlVisibility interface {
+	SetControlVisible(id Peer, visible bool) (rollback func() error, err error)
 }
