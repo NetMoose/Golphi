@@ -10,23 +10,38 @@ import (
 	"github.com/NetMoose/Golphi/internal/uithread"
 )
 
-// Form — логическая форма и владелец контролов экспериментального MVP.
-// Создание формы не обращается к оконной системе.
 // Component is an experimental sealed role; third-party implementations are unsupported.
 type Component interface {
 	Owner() Component
-	Parent() Container
 	Destroy()
 	Destroyed() bool
 	componentIdentity() *component
 }
 
+// Control is a visual child with geometry relative to its parent.
+type Control interface {
+	Component
+	Parent() Container
+	SetParent(Container) error
+	Bounds() (x, y, width, height int)
+	SetBounds(x, y, width, height int) error
+	Anchors() Anchors
+	SetAnchors(Anchors) error
+}
+
 // Container is the experimental visual-parent role implemented by Form and Panel.
 type Container interface {
 	Component
+	ClientSize() (width, height int)
+	SetOnResize(func())
+	ControlCount() int
+	Control(index int) Control
+	Controls() []Control
 	containerRole()
 }
 
+// Form — логическая форма и владелец контролов экспериментального MVP.
+// Создание формы не обращается к оконной системе.
 type Form struct {
 	resizable bool
 	minimum   backend.Bounds
@@ -60,7 +75,8 @@ type component struct {
 	owner        Component
 	parent       Container
 	owned        map[*component]struct{}
-	children     map[*component]struct{}
+	children     []*component // direct visual children, rear to front
+	public       Control      // original concrete instance for visual children
 	text         string
 	canvas       *designersurface.Surface
 	controlState backend.ControlState
@@ -99,29 +115,34 @@ func NewForm() *Form {
 // создают native-ресурсов.
 func NewEdit(owner Component) *Edit {
 	e := &Edit{}
-	e.init(owner, backend.Edit)
+	e.initVisual(e, owner, backend.Edit)
 	return e
 }
 
 // NewButton создаёт кнопку с владельцем, но без визуального Parent.
 func NewButton(owner Component) *Button {
 	b := &Button{}
-	b.init(owner, backend.Button)
+	b.initVisual(b, owner, backend.Button)
 	return b
 }
 
 // NewLabel создаёт метку с владельцем, но без визуального Parent.
 func NewLabel(owner Component) *Label {
 	l := &Label{}
-	l.init(owner, backend.Label)
+	l.initVisual(l, owner, backend.Label)
 	return l
 }
 
 // NewPanel creates a logical container with an immutable owner and no Parent.
 func NewPanel(owner Component) *Panel {
 	p := &Panel{}
-	p.init(owner, backend.Panel)
+	p.initVisual(p, owner, backend.Panel)
 	return p
+}
+
+func (c *visual) initVisual(self Control, owner Component, kind backend.Kind) {
+	c.public = self
+	c.init(owner, kind)
 }
 
 func (c *component) init(owner Component, kind backend.Kind) {
@@ -172,7 +193,7 @@ func (f *Form) SetTitle(title string) { f.guardAlive(); f.setText(title) }
 func (c *component) Owner() Component { c.guardAlive(); return c.owner }
 
 // Parent возвращает визуальный контейнер или nil.
-func (c *component) Parent() Container { c.guardAlive(); return c.parent }
+func (c *visual) Parent() Container { c.guardAlive(); return c.parent }
 
 // Text возвращает подготовленный текст контрола.
 func (c *control) Text() string { c.guardAlive(); return c.text }
@@ -225,20 +246,14 @@ func (c *visual) SetParent(parent Container) error {
 		}
 		return errors.New("ui: form runtime is unavailable")
 	}
-	if c.parent != nil {
-		delete(c.parent.componentIdentity().children, &c.component)
-	}
+	c.unlink()
 	c.parent = parent
 	c.rebase()
 	if parent == nil {
 		c.cancelTextNotification()
-	}
-	if parent != nil {
+	} else {
 		p := parent.componentIdentity()
-		if p.children == nil {
-			p.children = make(map[*component]struct{})
-		}
-		p.children[&c.component] = struct{}{}
+		p.children = append(p.children, &c.component)
 	}
 	return nil
 }
@@ -260,15 +275,13 @@ func (c *component) Destroy() {
 	if c.owner != nil {
 		delete(c.owner.componentIdentity().owned, c)
 	}
-	if c.parent != nil {
-		delete(c.parent.componentIdentity().children, c)
-	}
+	c.unlink()
 	c.owner, c.parent = nil, nil
 	for child := range c.owned {
 		child.Destroy()
 	}
-	for child := range c.children {
-		child.Destroy()
+	for len(c.children) > 0 {
+		c.children[len(c.children)-1].Destroy()
 	}
 }
 

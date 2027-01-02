@@ -184,6 +184,7 @@ func modelessLifecycle() {
 		require(queries == 1 && d.visible[peer] && settings.Title() == "kept" && !settings.Destroyed())
 		require(edit.pending && d.dispatch() == nil && posted == 1 && changes == 2)
 		require(settings.Hide() == nil && !d.visible[peer] && queries == 1)
+		require(settings.ControlCount() == 1 && settings.Control(0) == button)
 		expectPanic(func() { settings.SetClientSize(250, 180) })
 		require(button.SetBounds(2, 2, 80, 30) == nil && button.SetAnchors(AnchorRight) == nil)
 		require(!d.visible[peer] && button.bounds.X == 2 && d.configs[int(buttonPeer)-1].Bounds == button.bounds)

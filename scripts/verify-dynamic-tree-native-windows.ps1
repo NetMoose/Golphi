@@ -53,10 +53,11 @@ function Invoke-NativeTest([string]$Executable, [string]$Name, [string]$LogName)
     }
 }
 Invoke-NativeTest $BackendExe 'TestNativeAbortedTreeCleanupWin32' 'backend-aborted-cleanup.log'
+Invoke-NativeTest $BackendExe 'TestNativeSiblingOrderWin32' 'backend-order.log'
 Invoke-NativeTest $BackendExe 'TestNativeDynamicTreeWin32' 'backend-native.log'
 Invoke-NativeTest $BackendExe 'TestNativeRetainedHWNDTransferWin32' 'backend-retained.log'
 Invoke-NativeTest $UIExe 'TestNativeDynamicTreeIntegration' 'ui-native.log'
-Write-Host "Все четыре автоматические нативные проверки PASS. Логи: $LogDirectory."
+Write-Host "Все пять автоматических нативных проверок PASS. Логи: $LogDirectory."
 if ($Manual) {
     $env:GOLPHI_NATIVE_TREE_MANUAL = '1'
     Write-Host 'Отдельная ручная проверка: 180 секунд. Команды вводятся в эту консоль; нужен PID внешнего Notepad.'

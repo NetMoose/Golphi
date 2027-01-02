@@ -209,7 +209,7 @@ func TestNativeEditKeyboardSelectionProbe(t *testing.T) {
 						fail(failure)
 						return nil
 					}
-				} else if err := d.place(edit, right, backend.Bounds{X: 5, Y: 5, Width: 280, Height: 35}); err != nil {
+				} else if err := d.place(edit, right, backend.Bounds{X: 5, Y: 5, Width: 280, Height: 35}, hwndTop); err != nil {
 					fail(err)
 					return nil
 				}

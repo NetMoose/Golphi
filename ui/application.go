@@ -79,7 +79,7 @@ func (r *application) firstShow(f *Form) error {
 	participants := formParticipants(f)
 	var attempt []preparedPeer
 	var err error
-	p := backend.Capture(func() { err = r.prepareForm(f, participants, &attempt) })
+	p := backend.Capture(func() { err = r.prepareForm(f, &attempt) })
 	if err == nil && p == nil && !r.failed {
 		r.publishForm(participants, attempt)
 		return nil

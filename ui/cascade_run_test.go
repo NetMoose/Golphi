@@ -82,7 +82,10 @@ func init() {
 		survivor.SetOnClick(func() { survivorClicks++ })
 		child.SetOnClick(func() {
 			clicks++
+			snapshot := f.Controls()
 			p.Destroy()
+			require(f.ControlCount() == 1 && f.Control(0) == survivor)
+			require(len(snapshot) == 3 && snapshot[0] == p && snapshot[1] == ownedOutside && snapshot[1].Destroyed())
 			for _, c := range []Component{p, child, ownedOutside, visualOnly, detached} {
 				require(c.Destroyed())
 			}

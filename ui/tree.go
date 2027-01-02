@@ -16,7 +16,7 @@ func (r *application) setParent(root *component, parent Container) error {
 	var visit func(*component)
 	visit = func(c *component) {
 		nodes = append(nodes, c)
-		for _, child := range orderedChildren(c) {
+		for _, child := range c.children {
 			visit(child)
 		}
 	}
@@ -64,13 +64,21 @@ func (r *application) setParent(root *component, parent Container) error {
 	if change.ToAttached {
 		created = append(created, nodes...)
 	}
-	var children map[*component]struct{}
-	if parent != nil {
-		children = make(map[*component]struct{}, len(parent.componentIdentity().children)+1)
-		for c := range parent.componentIdentity().children {
-			children[c] = struct{}{}
+	var source, target []*component
+	if root.parent != nil {
+		old := root.parent.componentIdentity().children
+		source = make([]*component, 0, len(old)-1)
+		for _, child := range old {
+			if child != root {
+				source = append(source, child)
+			}
 		}
-		children[root] = struct{}{}
+	}
+	if parent != nil {
+		old := parent.componentIdentity().children
+		target = make([]*component, len(old)+1)
+		copy(target, old)
+		target[len(old)] = root
 	}
 	r.treeChanging = true
 	defer func() { r.treeChanging = false }()
@@ -124,11 +132,11 @@ func (r *application) setParent(root *component, parent Container) error {
 			delete(generations, p)
 		}
 		if root.parent != nil {
-			delete(root.parent.componentIdentity().children, root)
+			root.parent.componentIdentity().children = source
 		}
 		root.parent = parent
 		if parent != nil {
-			parent.componentIdentity().children = children
+			parent.componentIdentity().children = target
 		}
 		r.peers, r.components, r.bindingGenerations = peers, components, generations
 		r.created = created

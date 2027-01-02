@@ -22,6 +22,43 @@ A direct move between attached containers preserves focus, and a retained `Edit`
 
 The [lifecycle specification](../../../openspec/specs/component-lifecycle/spec.md) covers graph validation and recovery in detail.
 
+### Migrating from ui.Component
+
+`Document.Build()` still returns a `map[string]ui.Component` containing controls and dialogs. `Parent()` moved to `ui.Control`. Check the role before reading the visual parent of a live component. For dialogs, use `Owner()` to find the form.
+
+Existing forms with Go fields named `Control`, `Controls` or `ControlCount` still load and run. Before regenerating bindings, rename these fields in the inspector and update references in your code.
+
+```go
+func visualParent(item ui.Component) ui.Container {
+    if c, ok := item.(ui.Control); ok {
+        return c.Parent()
+    }
+    return nil
+}
+```
+
+`ui.Control` also provides `SetParent`, bounds and anchors. A detached control has a nil parent. A `Panel` implements both `ui.Control` and `ui.Container`. A `Form` implements only `ui.Container` of these two roles. Dialogs implement neither.
+
+### Direct children
+
+Each container numbers its immediate visual children from back to front. `Control(0)` is the backmost child and `Control(ControlCount()-1)` is the frontmost. An index outside this range panics, including 0 in an empty container. Membership follows `Parent()` independently of ownership, visibility or clipping. A detached panel keeps its children.
+
+Attaching or reattaching a control puts it in front. Setting the same parent again preserves its position. Detaching or destroying a child removes it immediately and can shift later indices.
+
+`Controls()` takes an independent snapshot of references in index order. Editing the slice leaves the tree unchanged. A visit can destroy or move a later child, so check that each child is still alive and belongs to this container.
+
+```go
+func visitChildren(parent ui.Container, visit func(ui.Control)) {
+    for _, c := range parent.Controls() {
+        if !c.Destroyed() && c.Parent() == parent {
+            visit(c)
+        }
+    }
+}
+```
+
+`ui.Container.ClientSize()` returns the full logical client area. If only 250×300 of a 400×300 panel is visible, the size is still 400×300. Changing clipping alone does not trigger `OnResize`.
+
 ## Window size and anchors
 
 Use `Form.SetTitle` for the title. Set the client size without decorations using `SetClientSize(width, height int)` before `Run` or the first successful `Show`. Windows are fixed by default. On GTK4, enable `SetResizable(true)`. The optional `SetMinClientSize(width, height int)` takes two positive values within the initial size. Otherwise the system minimum applies. A theme may enlarge a control without increasing the window minimum.
@@ -57,6 +94,8 @@ Pass nonnegative coordinates and positive dimensions to setters. Invalid argumen
 Use `SetOnResize(func())` on a `Form` or `Panel`. The first notification follows initial layout. Subsequent notifications require a size change. A handler can already read the updated child rectangles. Moving a control without resizing it or changing only its flags does not trigger a resize.
 
 The dispatcher visits pending containers depth first, parents before children and siblings in creation order. It accounts for moves during a turn. New notifications wait for the next turn, including changes to an already visited panel. The usual callback and time budgets apply. Multiple pending changes produce one call with the final size. Returning to the original size cancels the change notification. Replacing a handler redirects pending delivery. Passing `nil`, detaching or destroying the component cancels it.
+
+For example, create panels A and B in that order, attach B then A to the form, and place panel I inside A. The form lists B, A in `Controls()`. If all four containers have pending `OnResize` handlers, they run in the order form, A, I, B.
 
 ## Properties and events
 

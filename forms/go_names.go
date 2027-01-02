@@ -67,6 +67,11 @@ func (d *Document) validateGoNames(required bool) error {
 		case !token.IsIdentifier(name) || !token.IsExported(name):
 			return fmt.Errorf("controls[%d].goName: control %q field %q must be an exported Go identifier", i, c.ID, name)
 		case reservedGoName(name):
+			// Existing documents may predate enumeration. Keep them readable
+			// and runnable, but require a rename before regenerating bindings.
+			if !required && (name == "Control" || name == "Controls" || name == "ControlCount") {
+				break
+			}
 			return fmt.Errorf("controls[%d].goName: control %q field %q conflicts with the generated form API", i, c.ID, name)
 		}
 		if previous, ok := used[name]; ok {
@@ -79,5 +84,6 @@ func (d *Document) validateGoNames(required bool) error {
 
 func reservedGoName(name string) bool {
 	_, method := reflect.TypeFor[*ui.Form]().MethodByName(name)
-	return name == "Form" || method
+	// Keep the former Form.Parent name reserved for older generated forms.
+	return name == "Form" || name == "Parent" || method
 }

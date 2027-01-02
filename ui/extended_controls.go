@@ -24,14 +24,14 @@ type choiceControl struct{ visual }
 // NewCheckBox creates an unchecked component without a visual parent.
 func NewCheckBox(owner Component) *CheckBox {
 	c := &CheckBox{}
-	c.init(owner, backend.CheckBox)
+	c.initVisual(c, owner, backend.CheckBox)
 	return c
 }
 
 // NewComboBox creates an empty list without a selection or visual parent.
 func NewComboBox(owner Component) *ComboBox {
 	c := &ComboBox{}
-	c.init(owner, backend.ComboBox)
+	c.initVisual(c, owner, backend.ComboBox)
 	c.controlState.SelectedIndex = -1
 	return c
 }
@@ -39,7 +39,7 @@ func NewComboBox(owner Component) *ComboBox {
 // NewListBox creates an empty list without a selection or visual parent.
 func NewListBox(owner Component) *ListBox {
 	c := &ListBox{}
-	c.init(owner, backend.ListBox)
+	c.initVisual(c, owner, backend.ListBox)
 	c.controlState.SelectedIndex = -1
 	return c
 }
@@ -47,7 +47,7 @@ func NewListBox(owner Component) *ListBox {
 // NewMemo creates a multiline field without a visual parent.
 func NewMemo(owner Component) *Memo {
 	c := &Memo{}
-	c.init(owner, backend.Memo)
+	c.initVisual(c, owner, backend.Memo)
 	return c
 }
 

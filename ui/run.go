@@ -72,7 +72,7 @@ func (a *Application) Run() (err error) {
 	if err = r.driver.Init(backend.Callbacks{Event: r.event, Failure: r.failure, HasWork: r.hasWork}); err != nil || r.failed {
 		return err
 	}
-	if err = r.prepareForm(f, participants, &attempt); err != nil || r.failed {
+	if err = r.prepareForm(f, &attempt); err != nil || r.failed {
 		return err
 	}
 	r.publishForm(participants, attempt)
@@ -91,18 +91,12 @@ func (a *Application) Run() (err error) {
 // share the same logical membership as an attached tree.
 func formParticipants(f *Form) []*component {
 	var participants []*component
-	seen := make(map[*component]bool)
+	// Every non-form has exactly one owner in this form, even when detached.
 	var collect func(*component)
 	collect = func(c *component) {
-		if seen[c] {
-			return
-		}
-		seen[c] = true
 		participants = append(participants, c)
-		for _, edges := range []map[*component]struct{}{c.owned, c.children} {
-			for child := range edges {
-				collect(child)
-			}
+		for child := range c.owned {
+			collect(child)
 		}
 	}
 	collect(&f.component)
@@ -118,16 +112,9 @@ type preparedPeer struct {
 
 // prepareForm leaves bindings and logical properties untouched until every
 // presentation request succeeds. The caller owns all returned attempt peers.
-func (r *application) prepareForm(f *Form, participants []*component, attempt *[]preparedPeer) error {
+func (r *application) prepareForm(f *Form, attempt *[]preparedPeer) error {
 	if _, ok := r.driver.(backend.Geometry); !ok && (f.resizable || f.minimum.Width != 0) {
 		return errors.New("ui: backend does not support configurable window geometry")
-	}
-	children := make(map[*component][]*component)
-	for _, c := range participants {
-		if c.parent != nil {
-			p := c.parent.componentIdentity()
-			children[p] = append(children[p], c)
-		}
 	}
 	var create func(*component, backend.Peer) error
 	create = func(c *component, parent backend.Peer) error {
@@ -151,7 +138,7 @@ func (r *application) prepareForm(f *Form, participants []*component, attempt *[
 				return err
 			}
 		}
-		for _, child := range children[c] {
+		for _, child := range c.children {
 			if err := create(child, p); err != nil || r.failed {
 				return err
 			}

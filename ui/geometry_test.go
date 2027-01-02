@@ -101,3 +101,25 @@ func TestLayoutDefaultsAndValidation(t *testing.T) {
 		t.Fatal(b.Anchors())
 	}
 }
+
+func TestContainerSize(t *testing.T) {
+	f := NewForm()
+	p := NewPanel(f)
+	f.SetClientSize(250, 300)
+	if p.SetBounds(0, 0, 400, 300) != nil || p.SetParent(f) != nil {
+		t.Fatal("panel setup")
+	}
+	for c, want := range map[Container]int{f: 250, p: 400} {
+		if w, h := c.ClientSize(); w != want || h != 300 {
+			t.Fatalf("%T size %dx%d", c, w, h)
+		}
+	}
+	f.Destroy()
+	for _, c := range []Container{f, p} {
+		geometryPanic(t, func() { c.ClientSize() })
+		geometryPanic(t, func() { c.SetOnResize(nil) })
+		geometryPanic(t, func() { c.Controls() })
+		geometryPanic(t, func() { c.ControlCount() })
+		geometryPanic(t, func() { c.Control(0) })
+	}
+}

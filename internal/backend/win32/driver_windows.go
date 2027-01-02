@@ -19,7 +19,13 @@ const (
 	wmCommand  = 0x111
 	formStyle  = 0x00c80000 | 0x00080000 | 0x00020000 | 0x02000000
 	wsVisible  = 0x10000000
-	childStyle = 0x40000000 | wsVisible
+	childStyle = 0x40000000 | 0x04000000 | wsVisible // WS_CHILD | WS_CLIPSIBLINGS | WS_VISIBLE
+
+	hwndTop       = 0
+	swpNoSize     = 0x1
+	swpNoMove     = 0x2
+	swpNoActivate = 0x10
+	swpShowWindow = 0x40
 
 	swHide    = 0
 	swShow    = 5
@@ -124,7 +130,7 @@ func (d *driver) load() error {
 		name    string
 		symbols []string
 	}{
-		{"user32.dll", []string{"RegisterClassExW", "UnregisterClassW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "PeekMessageW", "MsgWaitForMultipleObjectsEx", "TranslateMessage", "DispatchMessageW", "ShowWindow", "EnableWindow", "IsIconic", "SetForegroundWindow", "SetWindowTextW", "GetWindowTextLengthW", "GetWindowTextW", "AdjustWindowRectExForDpi", "GetDpiForSystem", "SystemParametersInfoForDpi", "SetThreadDpiAwarenessContext", "LoadCursorW", "SetParent", "GetParent", "SetWindowPos", "GetFocus", "SetFocus", "SendMessageW", "GetCaretPos", "GetKeyState", "SetWindowLongPtrW", "CallWindowProcW", "IsWindow"}},
+		{"user32.dll", []string{"RegisterClassExW", "UnregisterClassW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "PeekMessageW", "MsgWaitForMultipleObjectsEx", "TranslateMessage", "DispatchMessageW", "ShowWindow", "EnableWindow", "IsIconic", "SetForegroundWindow", "SetWindowTextW", "GetWindowTextLengthW", "GetWindowTextW", "AdjustWindowRectExForDpi", "GetDpiForSystem", "SystemParametersInfoForDpi", "SetThreadDpiAwarenessContext", "LoadCursorW", "SetParent", "GetParent", "GetWindow", "SetWindowPos", "GetFocus", "SetFocus", "SendMessageW", "GetCaretPos", "GetKeyState", "SetWindowLongPtrW", "CallWindowProcW", "IsWindow"}},
 		{"kernel32.dll", []string{"GetModuleHandleW", "SetLastError", "CreateEventW", "SetEvent", "ResetEvent", "CloseHandle", "WaitForSingleObject"}},
 		{"gdi32.dll", []string{"CreateFontIndirectW", "DeleteObject"}},
 	} {
@@ -286,13 +292,10 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 			return 0, errors.New("win32: invalid parent")
 		}
 		parent = p.hwnd
-		style = childStyle
-		if d.fenced || fontUser {
-			style &^= wsVisible
-		}
+		style = childStyle &^ wsVisible
 		switch c.Kind {
 		case backend.Panel:
-			style |= 0x02000000 | 0x04000000
+			style |= 0x02000000 // WS_CLIPCHILDREN
 		case backend.Edit:
 			class, _ = encodeText("EDIT")
 			style |= 0x00800000 | 0x00010000 | 0x80
@@ -361,11 +364,21 @@ func (d *driver) Create(c backend.Config) (backend.Peer, error) {
 			return d.abortCreate(id, errors.New("win32: effective text differs during Edit creation"))
 		}
 	}
-	if fontUser && !d.fenced {
-		d.api["ShowWindow"].Call(handle, 4) // SW_SHOWNOACTIVATE
+	if c.Kind != backend.Form && !d.fenced {
+		if err := d.showChild(handle); err != nil {
+			return d.abortCreate(id, err)
+		}
 	}
 	return id, nil
 }
+
+// The coordinator emits siblings back to front. Raise each new child as
+// it becomes visible, including those created hidden during a transaction.
+func (d *driver) showChild(hwnd uintptr) error {
+	_, err := d.call("SetWindowPos", hwnd, hwndTop, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate|swpShowWindow)
+	return err
+}
+
 func (d *driver) abortCreate(id backend.Peer, cause error) (backend.Peer, error) {
 	if err := d.Destroy(id); err != nil {
 		return id, errors.Join(cause, err)

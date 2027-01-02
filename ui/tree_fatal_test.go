@@ -116,6 +116,12 @@ func init() {
 				setErr = root.SetParent(right)
 				require(errors.Is(setErr, lateTreeError) && errors.Is(setErr, fatalRestoreError))
 				require(errors.Is(setErr, fatalCleanupError))
+				require(right.ControlCount() == 0 && root.Control(0) == child)
+				if first {
+					require(left.ControlCount() == 0)
+				} else {
+					require(left.ControlCount() == 1 && left.Control(0) == root)
+				}
 				require(d.cleanupSteps == 3 && d.destroyed == 0 && !d.closed)
 				d.checkStopped()
 				// Ordinary return is essential: cleanup panic must never escape here.

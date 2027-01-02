@@ -462,3 +462,35 @@ func TestTreeReattachmentComparison(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { runGraphScenario(t, "tree-reentry-"+mode) })
 	}
 }
+
+func TestLiveControlCollections(t *testing.T) { runGraphScenario(t, "live-collections") }
+func init()                                   { extraScenarios["live-collections"] = liveCollections }
+func liveCollections() {
+	d, f, left, right := resizeFixture()
+	a, b, c := NewButton(f), NewPanel(f), NewButton(f)
+	e := NewEdit(f)
+	require(e.SetParent(b) == nil && a.SetParent(left) == nil && c.SetParent(right) == nil)
+	d.loop = func() {
+		require(b.SetParent(left) == nil && left.Control(1) == b && b.Control(0) == e)
+		require(a.SetParent(nil) == nil && a.SetParent(left) == nil)
+		before := left.Controls()
+		check := func() {
+			require(left.ControlCount() == 2 && left.Control(0) == b && left.Control(1) == a)
+			require(right.ControlCount() == 1 && right.Control(0) == c)
+		}
+		check()
+		require(b.SetParent(left) == nil)
+		check()
+		d.fail = true
+		d.probe = check
+		require(errors.Is(b.SetParent(right), lateTreeError))
+		check()
+		d.fail = false
+		d.probe = nil
+		require(b.SetParent(right) == nil)
+		require(left.ControlCount() == 1 && left.Control(0) == a && right.ControlCount() == 2 && right.Control(0) == c && right.Control(1) == b)
+		require(b.SetParent(nil) == nil && right.ControlCount() == 1 && b.Control(0) == e)
+		require(before[0] == b && before[1] == a)
+	}
+	require(f.Run() == nil)
+}

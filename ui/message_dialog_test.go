@@ -52,7 +52,7 @@ func messageDialogScenario() {
 	dialog := NewMessageDialog(f)
 	o := MessageDialogOptions{Message: "Continue?", Kind: MessageWarning, Buttons: YesNo}
 	dialog.SetOptions(o)
-	require(dialog.Owner() == f && dialog.Parent() == nil && dialog.Options() == o)
+	require(dialog.Owner() == f && dialog.Options() == o)
 	d.loop = func() {
 		r := f.runtime.(*application)
 		require(len(d.configs) == 1 && dialog.Show(nil) != nil)
