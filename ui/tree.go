@@ -67,16 +67,7 @@ func (r *application) setParent(root *component, parent Container) error {
 	if change.ToAttached {
 		created = append(created, nodes...)
 	}
-	var source, target []*component
-	if root.parent != nil {
-		old := root.parent.componentIdentity().children
-		source = make([]*component, 0, len(old)-1)
-		for _, child := range old {
-			if child != root {
-				source = append(source, child)
-			}
-		}
-	}
+	var target []*component
 	if parent != nil {
 		old := parent.componentIdentity().children
 		target = make([]*component, len(old)+1)
@@ -135,11 +126,13 @@ func (r *application) setParent(root *component, parent Container) error {
 			delete(generations, p)
 		}
 		if root.parent != nil {
-			root.parent.componentIdentity().children = source
+			root.unlink()
 		}
 		root.parent = parent
 		if parent != nil {
 			parent.componentIdentity().children = target
+			p := parent.componentIdentity()
+			p.layoutOrder = append(p.layoutOrder, root)
 		}
 		r.peers, r.components, r.bindingGenerations = peers, components, generations
 		r.created = created

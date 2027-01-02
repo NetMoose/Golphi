@@ -23,6 +23,22 @@ type Control interface {
 	Component
 	Parent() Container
 	SetParent(Container) error
+	Align() Align
+	SetAlign(Align) error
+	LayoutIndex() int
+	SetLayoutIndex(int) error
+	LayoutBefore(Control) error
+	LayoutAfter(Control) error
+	Margins() (left, top, right, bottom int)
+	SetMargins(left, top, right, bottom int) error
+	Left() int
+	Top() int
+	Width() int
+	Height() int
+	SetLeft(int) error
+	SetTop(int) error
+	SetWidth(int) error
+	SetHeight(int) error
 	Bounds() (x, y, width, height int)
 	SetBounds(x, y, width, height int) error
 	Anchors() Anchors
@@ -41,6 +57,9 @@ type Control interface {
 type Container interface {
 	Component
 	ClientSize() (width, height int)
+	Padding() (left, top, right, bottom int)
+	SetPadding(left, top, right, bottom int) error
+	ContentRect() (x, y, width, height int)
 	SetOnResize(func())
 	ControlCount() int
 	Control(index int) Control
@@ -84,6 +103,8 @@ type component struct {
 	owner        Component
 	parent       Container
 	owned        map[*component]struct{}
+	layoutOrder  []*component
+	clip         *backend.Bounds
 	children     []*component // direct visual children, rear to front
 	public       Control      // original concrete instance for visual children
 	text         string
@@ -255,6 +276,7 @@ func (c *visual) SetParent(parent Container) error {
 		}
 		return errors.New("ui: form runtime is unavailable")
 	}
+	old := c.parent
 	c.unlink()
 	c.parent = parent
 	c.rebase()
@@ -263,6 +285,18 @@ func (c *visual) SetParent(parent Container) error {
 	} else {
 		p := parent.componentIdentity()
 		p.children = append(p.children, &c.component)
+		p.layoutOrder = append(p.layoutOrder, &c.component)
+	}
+	if old != nil {
+		oldParent := old.componentIdentity()
+		publishGeometry(planGeometry(oldParent, oldParent.bounds), nil)
+	}
+	if parent != nil {
+		p := parent.componentIdentity()
+		publishGeometry(planGeometry(p, p.bounds), nil)
+		c.rebase()
+	} else {
+		c.clip = nil
 	}
 	return nil
 }

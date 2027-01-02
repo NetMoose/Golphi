@@ -97,13 +97,13 @@ if err := field.SetVisible(false); err != nil {
 return panel.SetVisible(true)
 ```
 
-- `SetVisible(false)` hides the subtree and blocks user input. It preserves child flags, values, handlers, native controls, pending notifications and each child's position in `Controls()` and `ZIndex()`. Toggling visibility alone fires neither `OnClick` nor `OnChange`. Programmatic text changes follow the usual rules.
+- `SetVisible(false)` hides the subtree and blocks user input. It preserves child flags, values, handlers, native controls, pending notifications and each child's position in `Controls()` and both `ZIndex()` and `LayoutIndex()`. Toggling visibility alone fires neither `OnClick` nor `OnChange`. Programmatic text changes follow the usual rules.
 - `Form.Hide()` hides the entire window. All control flags survive the next `Show()`. Hiding the window or clipping the entire control leaves `Visible()` unchanged and anchor calculations active.
 - `SetParent(nil)` detaches the subtree and cancels pending text and resize notifications. Reattaching applies the saved flags under the new parent.
 
 Hiding a subtree moves focus out of it without choosing a specific successor. Focus elsewhere stays put. Showing the subtree does not restore focus. A direct move under a hidden panel fails if it cannot preserve focus.
 
-Only a control's own `false` flag defers its response to parent resizing. Its `Bounds()` and anchor baseline stay fixed until you explicitly adjust its geometry or show it. For example, hide a 200-wide panel anchored left and right while its parent grows from 800 to 900 to 1200. Both intermediate reads still give 200. On success the first visible frame shows width 600, followed by one `OnResize`. Returning to 800 before showing, or moving without resizing, produces no new notification. If you explicitly resize a hidden panel, its children with `Visible() == true` still follow their anchors.
+Only a control's own `false` flag defers its response to parent resizing. Its `Bounds()` and anchor baseline stay fixed until you explicitly adjust its geometry or show it. For example, hide a 200-wide panel anchored left and right while its parent grows from 800 to 900 to 1200. Both intermediate reads still give 200. On success the first visible frame shows width 600, followed by one `OnResize`. Returning to 800 before showing, or moving without resizing, produces no new notification. If you explicitly resize a hidden panel, its children with `Visible() == true` still follow their alignment and anchors.
 
 GTK4 supports initially hidden controls and live changes. Win32 accepts `SetVisible(false)` before `Run`, but creating native controls with that flag or changing visibility on a live native control returns an error. During execution, call the setter on the UI thread. Repeating the current value succeeds without work on an available control. During `Closing` even a repeated request fails. A recoverable error preserves the previous state, including focus and geometry. Failed recovery starts shutdown.
 
@@ -131,15 +131,44 @@ if err := body.SetAnchors(ui.AnchorLeft | ui.AnchorTop | ui.AnchorRight | ui.Anc
 }
 ```
 
-`SetAnchors(ui.Anchors) error` defaults to `ui.AnchorLeft | ui.AnchorTop`. One edge on an axis preserves its margin and the control size. Two edges stretch the control down to a minimum of 1. With neither edge, position and size stay fixed. Calculations use the original rectangle relative to the immediate parent. Moving a subtree preserves local coordinates and rebases its root.
+### Anchors and container edges
 
-`SetBounds(x, y, width, height int) error` now returns an error. Update interfaces and method value types. On GTK4 both setters also work after showing the window, including while hidden. Both reset the baseline. Changing flags preserves the rectangle. Read logical coordinates with `Bounds() (x, y, width, height int)`, edges with `Anchors() ui.Anchors`, and the current size with `Form.ClientSize() (width, height int)`.
+With `ui.AlignNone` (the default), `SetAnchors(ui.Anchors) error` attaches edges to the immediate parent's `ContentRect()` before any strips are taken. Initial flags are `ui.AnchorLeft | ui.AnchorTop`. One anchor on an axis preserves the distance to that edge and the control size. Two anchors stretch the control down to a minimum of 1. With neither anchor, client position and size stay fixed. Distances can be negative. For example, increasing left padding from 16 to 24 after showing the window moves a left-anchored field from X=0 to X=8. Padding alone does not clip content.
 
-Pass nonnegative coordinates and positive dimensions to setters. Invalid arguments, destroyed controls and calls off the UI thread during execution panic. Win32 supports fixed windows. Configuring resizing or a minimum on Win32 fails at startup or first show. Changing live anchors or bounds returns an error from the setter. Successful rollback preserves state. Failed rollback or layout failure during native resizing stops the application with an error.
+The initial baseline uses the final settings before first show. Moving a manually placed subtree preserves its root's local bounds and rebases them against the new parent's `ContentRect()`. Assigning the same parent leaves the baseline intact. During alignment, `SetAnchors` stores the flags. Switching back to `ui.AlignNone` applies them from the current bounds and content rectangle.
+
+### Alignment on GTK4
+
+On `Form` and `Panel`, use `SetPadding(left, top, right, bottom int) error` for inner spacing. `Padding()` returns four values in the same order. `ContentRect() (x, y, width, height int)` subtracts padding from `ClientSize()`, clamping dimensions to zero without moving the client origin. On each control, `SetMargins(left, top, right, bottom int) error` and `Margins()` write and read outer spacing. Both kinds of spacing default to zero. A negative argument panics.
+
+`Align() ui.Align` and `SetAlign(ui.Align) error` read and change the mode. An unknown mode panics. `Left()`, `Top()`, `Width()` and `Height()` each return one `int` from `Bounds() (x, y, width, height int)`. Each individual setter takes one `int` and returns an `error`.
+
+| Mode | Placement | Available geometry setters |
+| --- | --- | --- |
+| `ui.AlignNone` | Manual bounds and anchors | `SetBounds`, `SetLeft`, `SetTop`, `SetWidth`, `SetHeight` |
+| `ui.AlignTop`, `ui.AlignBottom` | Top or bottom strip spanning the remaining width | `SetHeight` |
+| `ui.AlignLeft`, `ui.AlignRight` | Left or right strip spanning the remaining height | `SetWidth` |
+| `ui.AlignClient` | Shared remainder after all edge strips | None |
+
+In the [tested example](../../../ui/alignment_example_test.go), an 800×600 form with padding 16 gives the top panel height 48, then the left panel width 200. This leaves (216, 64, 568, 520) for `ui.AlignClient`. Multiple clients can overlap. Placing the left panel first gives it the full height of 568 and starts the top panel at X=216.
+
+Containers place edge strips in increasing `LayoutIndex()` order starting at zero. A detached control returns −1. Attaching or moving to a new parent appends the control. Assigning the same parent or hiding the control preserves its index. `SetLayoutIndex(index int) error` sets the final index. `LayoutBefore(other Control) error` and `LayoutAfter(other Control) error` place the control immediately before or after a sibling. An invalid index returns `ui.ErrIndexOutOfRange` without reordering. These methods preserve `Controls()`, `ZIndex()` and the delivery order of `OnResize`.
+
+Margins apply only to aligned children whose own `Visible()` flag is true. They add to padding and to adjacent margins. In a width of 500, a left panel of width 200 with right margin 8 and a client panel with left margin 12 leave a gap of 20 and a client panel width of 280. A hidden child keeps its last bounds and releases its strip and margins. Before showing it, the container lays out its subtree and siblings again.
+
+Margins remain in effect when space runs out. With only 180 left, a left panel of width 200 with right margin 10 shows 170 and leaves the client panel zero. The left panel's logical width stays 200. Painting and input are limited to the intersection of the allocation after margins, the control bounds and all ancestor clips. An empty intersection prevents painting and hits while preserving `Visible()` and the subtree.
+
+### Validation and recovery
+
+On GTK4, `SetBounds(x, y, width, height int) error` and `SetAnchors(ui.Anchors) error` also work after showing the window, including while hidden. In manual mode, successful changes reset the baseline. Changing flags preserves the rectangle. Read the flags with `Anchors() ui.Anchors`. Win32 supports fixed windows. Configuring resizing or a minimum on Win32 fails at startup or first show. Changing live anchors or bounds returns an error from the setter.
+
+`SetBounds` and the individual setters check the receiver for destruction first, then the UI thread during execution, then explicit arguments. Violations panic. Supply nonnegative coordinates and positive sizes. Computed coordinates can be negative. The application and form state checks follow, including `Closing`. Only after these checks does writing a managed property or setting the entire rectangle during alignment return an error matching `errors.Is(err, ui.ErrLayoutManaged)`, even for unchanged values.
+
+Successful rollback preserves order, geometry, anchor baselines and pending notifications. After a `Destroy()` cascade, containers lay out surviving children again. Destruction is irreversible. If the application cannot keep layout consistent after destruction, during native resizing or during rollback, it cancels pending tasks and notifications. The current callback can finish. After cleanup, `Run` returns the original error with available recovery and cleanup diagnostics.
 
 ### When OnResize runs
 
-Use `SetOnResize(func())` on a `Form` or `Panel`. The first notification follows initial layout. Subsequent notifications require a size change. A handler can already read the updated child rectangles. Moving a control without resizing it or changing only its flags does not trigger a resize.
+Use `SetOnResize(func())` on a `Form` or `Panel`. The first notification follows initial layout. Subsequent notifications require a size change. A handler can already read the updated child rectangles. Moving a control without resizing it or changing only its flags does not trigger a resize. Changing padding or clipping alone does not trigger the container's own `OnResize`. Child panels receive notifications when their logical client size changes.
 
 The dispatcher visits pending containers depth first, parents before children and siblings in creation order. It accounts for moves during a turn. New notifications wait for the next turn, including changes to an already visited panel. The usual callback and time budgets apply. Multiple pending changes produce one call with the final size. Returning to the original size cancels the change notification. Replacing a handler redirects pending delivery. Passing `nil`, detaching or destroying the component cancels it.
 
