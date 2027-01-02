@@ -59,6 +59,33 @@ func visitChildren(parent ui.Container, visit func(ui.Control)) {
 
 `ui.Container.ClientSize()` returns the full logical client area. If only 250×300 of a 400×300 panel is visible, the size is still 400×300. Changing clipping alone does not trigger `OnResize`.
 
+### Z-order
+
+For a control with a parent, `ZIndex() int` gives the index you can pass to the parent's `Control(i)` or use in a fresh `Controls()` snapshot. A control without a parent returns −1. Children of a detached panel keep their own indices.
+
+| Method on `ui.Control` | Result |
+| --- | --- |
+| `SetZIndex(index int) error` | Move to the final index, counting from 0 at the back. |
+| `BringToFront() error`, `SendToBack() error` | Move to the last or first index, respectively. |
+| `MoveAbove(other Control) error`, `MoveBelow(other Control) error` | Move immediately in front of or behind a sibling. |
+
+Other siblings retain their relative order. Earlier snapshots keep their original order. Moving a panel moves its whole subtree without changing ownership, parentage, geometry, anchors, layout order or pending `OnResize` delivery. The move itself generates no `OnResize`.
+
+Suppose overlapping panels `editor` and `preview` were attached to the form in that order. Inside `editor`, a label covers `field`. In this [tested example](../../../ui/z_example_test.go), the first call raises the field above the label. Only the second call raises the editor above the preview.
+
+```go
+if err := field.BringToFront(); err != nil {
+    return err
+}
+return editor.BringToFront()
+```
+
+Set the order before showing the form on either platform. Once native controls exist, only GTK4 supports reordering them. Use a UI event handler or a callback submitted through `Post`. On Win32 a required live change returns an error. An already satisfied request returns `nil` on either platform. During `Closing`, the form rejects reordering.
+
+A move requires a parent. Relative moves reject `nil`, the receiver itself, a destroyed control or a control with a different parent. For an invalid final index, check `errors.Is(err, ui.ErrIndexOutOfRange)`. A rejected move leaves the order intact. Calling these methods on a destroyed receiver panics.
+
+In an overlap, the frontmost eligible native target receives the click. Native hit testing may include the exact right or bottom edge. At a shared edge, Z-order breaks ties without extending the painted area or delivering the click twice.
+
 ## Window size and anchors
 
 Use `Form.SetTitle` for the title. Set the client size without decorations using `SetClientSize(width, height int)` before `Run` or the first successful `Show`. Windows are fixed by default. On GTK4, enable `SetResizable(true)`. The optional `SetMinClientSize(width, height int)` takes two positive values within the initial size. Otherwise the system minimum applies. A theme may enlarge a control without increasing the window minimum.

@@ -27,6 +27,12 @@ type Control interface {
 	SetBounds(x, y, width, height int) error
 	Anchors() Anchors
 	SetAnchors(Anchors) error
+	ZIndex() int
+	SetZIndex(index int) error
+	BringToFront() error
+	SendToBack() error
+	MoveAbove(other Control) error
+	MoveBelow(other Control) error
 }
 
 // Container is the experimental visual-parent role implemented by Form and Panel.

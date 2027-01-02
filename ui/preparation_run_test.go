@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,9 +25,11 @@ func init() {
 		d := &runFake{}
 		newDriver = func() backend.Driver { return d }
 		d.loop = func() {
+			snapshot := f.Controls()
 			beforeCalls, beforeOrder, beforeOwned := d.calls, nextComponentOrder, len(f.owned)
 			worker := make(chan any)
 			operations := []func(){
+				func() { attached.ZIndex() }, func() { attached.SetZIndex(0) }, func() { attached.MoveAbove(nil) }, func() { attached.MoveBelow(nil) }, func() { attached.BringToFront() }, func() { attached.SendToBack() },
 				func() { NewEdit(f) }, func() { NewButton(f) }, func() { NewLabel(f) }, func() { NewPanel(f) }, func() { NewForm() },
 				func() { _ = attached.SetParent(dead) }, func() { _ = detached.SetParent(f) },
 				func() { attached.SetBounds(0, 0, 0, 0) }, func() { attached.SetAnchors(AnchorLeft) }, func() { attached.Bounds() }, func() { attached.Anchors() }, func() { f.ClientSize() }, func() { f.SetResizable(true) }, func() { f.SetMinClientSize(1, 1) },
@@ -37,6 +40,7 @@ func init() {
 				go func(call func()) { var p any; func() { defer func() { p = recover() }(); call() }(); worker <- p }(operation)
 				p := <-worker
 				require(p != nil && strings.Contains(fmt.Sprint(p), "UI thread"))
+				require(slices.Equal(snapshot, f.Controls()))
 			}
 			require(d.calls == beforeCalls && nextComponentOrder == beforeOrder && len(f.owned) == beforeOwned)
 			require(detached.bounds == (backend.Bounds{Width: 120, Height: 28}) && detached.Parent() == inner && outer.Parent() == nil)
