@@ -20,4 +20,4 @@
 
 ## 3. Интеграция
 
-- [ ] 3.1 Проверить обратную совместимость старых форм и редактора, пройти review diff, общие тесты, vet и кросс-сборку по docs/ru/development/workflow.md, выполнить openspec validate implement-aligned-layout --strict. Записать результаты и ограничения в verification.md.
+- [x] 3.1 Проверить обратную совместимость старых форм и редактора, пройти review diff, общие тесты, vet и кросс-сборку по docs/ru/development/workflow.md, выполнить openspec validate implement-aligned-layout --strict. Записать результаты и ограничения в verification.md.
